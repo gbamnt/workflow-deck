@@ -1,0 +1,10 @@
+{
+  "name": "workflow-deck",
+  "version": "0.1.0",
+  "description": "A local dashboard of your Claude Code agents and scheduled tasks. Watch them live, run, edit and reschedule them.",
+  "author": {
+    "name": "Workflow Deck contributors"
+  },
+  "license": "MIT",
+  "keywords": ["dashboard", "agents", "workflow", "task-scheduler", "monitoring"]
+}

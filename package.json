@@ -1,0 +1,28 @@
+{
+  "name": "workflow-deck",
+  "version": "0.1.0",
+  "description": "A live control room for the workflows running and scheduled on your machine. View, run, stop and reschedule them from the browser.",
+  "type": "module",
+  "license": "MIT",
+  "private": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "workflow-deck": "server/index.js"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "demo": "node server/index.js --demo",
+    "test": "node --test"
+  },
+  "keywords": [
+    "workflow",
+    "dashboard",
+    "task-scheduler",
+    "automation",
+    "scheduler",
+    "windows",
+    "monitoring"
+  ]
+}

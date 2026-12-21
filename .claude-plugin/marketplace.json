@@ -1,0 +1,14 @@
+{
+  "name": "workflow-deck",
+  "description": "Workflow Deck: see and control your Claude Code agents and scheduled tasks.",
+  "owner": {
+    "name": "Workflow Deck contributors"
+  },
+  "plugins": [
+    {
+      "name": "workflow-deck",
+      "source": "./",
+      "description": "A local dashboard of your Claude Code agents and scheduled tasks."
+    }
+  ]
+}

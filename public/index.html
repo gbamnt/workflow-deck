@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workflow Deck</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/agents.css">
+  <link rel="stylesheet" href="/flows.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/favicon.svg" alt="" width="28" height="28">
+      <strong>Workflow Deck</strong>
+      <span id="source" class="badge"></span>
+    </div>
+    <nav class="tabs">
+      <a href="#tasks" data-view="tasks"></a>
+      <a href="#agents" data-view="agents"></a>
+      <a href="#flows" data-view="flows"></a>
+    </nav>
+    <div class="top-actions">
+      <span id="live" class="live" role="status"></span>
+      <input id="search" type="search" autocomplete="off" spellcheck="false">
+      <button id="lang" type="button" class="btn ghost"></button>
+      <button id="theme" type="button" class="btn ghost square"></button>
+    </div>
+  </header>
+  <div id="usage" class="usage" hidden></div>
+
+  <main id="view-tasks">
+    <div class="origin-bar">
+      <span class="muted" data-i18n="origin"></span>
+      <div id="origins" class="segmented" role="tablist"></div>
+    </div>
+    <div id="banner" class="banner" role="alert" hidden></div>
+    <section id="stats" class="stats"></section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 data-i18n="next24h"></h2>
+        <span id="next-up" class="muted"></span>
+      </div>
+      <div id="timeline" class="timeline"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 data-i18n="workflows"></h2>
+        <div class="toolbar">
+          <div id="filters" class="segmented" role="tablist"></div>
+          <select id="folder"></select>
+        </div>
+      </div>
+      <div id="list"></div>
+    </section>
+  </main>
+
+  <main id="view-agents" class="agents-view" hidden>
+    <div class="agents-bar">
+      <label><input id="active-only" type="checkbox"> <span data-i18n="activeOnly"></span></label>
+      <span class="muted" data-i18n="agentsHint"></span>
+      <button id="open-run" type="button" class="btn primary" hidden></button>
+    </div>
+    <p id="agents-empty" class="empty" hidden></p>
+    <div id="viewport" class="board-viewport">
+      <div id="board" class="board"></div>
+      <div id="camera-tools" class="camera-tools"></div>
+    </div>
+  </main>
+
+  <main id="view-flows" hidden>
+    <div class="flows-bar">
+      <span class="muted" data-i18n="flowHint"></span>
+      <button id="flow-new" type="button" class="btn primary" data-i18n="flowNew"></button>
+    </div>
+    <p id="flow-unavailable" class="banner" role="alert" data-i18n="flowUnavailable" hidden></p>
+    <div id="flow-list"></div>
+  </main>
+
+  <div id="scrim" class="scrim" hidden></div>
+  <aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden></aside>
+  <div id="agent-scrim" class="scrim" hidden></div>
+  <aside id="agent-panel" class="drawer" role="dialog" aria-modal="true" aria-labelledby="agent-title" hidden></aside>
+  <div id="run-scrim" class="scrim" hidden></div>
+  <aside id="run-panel" class="drawer" role="dialog" aria-modal="true" aria-labelledby="run-title" hidden></aside>
+  <div id="flow-scrim" class="scrim" hidden></div>
+  <aside id="flow-panel" class="drawer flow-drawer" role="dialog" aria-modal="true" aria-labelledby="flow-title" hidden></aside>
+  <div id="terminal-scrim" class="scrim" hidden></div>
+  <aside id="terminal-panel" class="drawer terminal-drawer" role="dialog" aria-modal="true" aria-labelledby="terminal-title" hidden></aside>
+  <dialog id="setup" class="confirm setup"></dialog>
+  <dialog id="confirm" class="confirm"></dialog>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
