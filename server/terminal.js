@@ -3,6 +3,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { win32 } from 'node:path';
+import { homedir } from 'node:os';
 import { NotFoundError } from './errors.js';
 import { findScript } from './origin.js';
 
@@ -25,21 +26,37 @@ export function terminalScript({ claude, resume, fork }) {
   return `& '${cli}' --resume ${resume}${fork ? ' --fork-session' : ''}`;
 }
 
-export function createTerminal({ claude = null, spawn = nodeSpawn, platform = process.platform } = {}) {
+/** The sign-in command of each AI. The deck never sees a password or a token: the program itself asks. */
+const LOGIN_ARGS = { claude: ['auth', 'login'], codex: ['login'], gemini: ['login'] };
+
+export function createTerminal({ claude = null, clis = {}, spawn = nodeSpawn, platform = process.platform, home = homedir() } = {}) {
+  function show(cwd, script) {
+    // Base64 keeps cmd from reading anything in the command.
+    const run = script ? ['-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')] : [];
+    const child = spawn('cmd.exe', ['/c', 'start', '""', 'powershell.exe', '-NoLogo', '-NoExit', ...run], {
+      cwd, stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: true,
+    });
+    child.on('error', () => {});
+    child.unref();
+  }
+  const windowsOnly = () => {
+    if (platform !== 'win32') throw new NotFoundError('Opening a terminal is supported on Windows only', 'terminal_windows_only');
+  };
+
   return {
     canResume: Boolean(claude),
+    async login(provider) {
+      if (!Object.hasOwn(LOGIN_ARGS, provider)) throw new NotFoundError('Unknown account', 'account_unknown');
+      windowsOnly();
+      const cli = clis[provider]?.();
+      if (!cli) throw new NotFoundError('That program is not installed', 'cli_missing');
+      show(home, `& '${cli.replace(/'/g, "''")}' ${LOGIN_ARGS[provider].join(' ')}`);
+    },
     async open(folder, { resume = '', fork = false } = {}) {
       const info = folder ? await stat(folder).catch(() => null) : null;
       if (!info?.isDirectory()) throw new NotFoundError('That folder no longer exists', 'folder_missing');
-      if (platform !== 'win32') throw new NotFoundError('Opening a terminal is supported on Windows only', 'terminal_windows_only');
-      const script = terminalScript({ claude, resume: claude ? resume : '', fork });
-      // Base64 keeps cmd from reading anything in the command.
-      const run = script ? ['-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')] : [];
-      const child = spawn('cmd.exe', ['/c', 'start', '""', 'powershell.exe', '-NoLogo', '-NoExit', ...run], {
-        cwd: folder, stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: true,
-      });
-      child.on('error', () => {});
-      child.unref();
+      windowsOnly();
+      show(folder, terminalScript({ claude, resume: claude ? resume : '', fork }));
     },
   };
 }

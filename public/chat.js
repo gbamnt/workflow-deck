@@ -8,7 +8,7 @@ import { CHAT_SUGGESTION_KEYS, groupConversationsByDay, shouldAutoScroll, shortF
 import { rememberFolder } from './folder-picker.js';
 
 const PREFS_KEY = 'wd.chat.prefs';
-const PROVIDER_ORDER = ['claude', 'gemini', 'codex'];
+const PROVIDER_ORDER = ['claude', 'gemini', 'codex', 'open'];
 
 function loadPrefs() {
   try {
@@ -46,7 +46,7 @@ function dayGroupLabel(group) {
   return t('chatDayOlder');
 }
 
-export function createChat({ root, api, chooseSkills, chooseFolder, chooseAssistant, confirm, toast, onError }) {
+export function createChat({ root, api, projects, chooseSkills, chooseAssistant, confirm, toast, onError }) {
   let conversations = [];
   let active = null;
   let options = { folders: [], agents: [], teams: [], providers: [], teamBudgetUsd: 5 };
@@ -82,8 +82,11 @@ export function createChat({ root, api, chooseSkills, chooseFolder, chooseAssist
   }
 
   async function loadOptions(folder) {
+    // A new chat starts inside the chosen project; an open one keeps its own folder.
+    const wanted = active ? folder ?? '' : projects.folder(folder ?? '');
+    if (!active) draft.folder = wanted;
     try {
-      options = await api.options(folder ?? '');
+      options = await api.options(wanted);
       if (!options.agents.some((item) => item.name === draft.agent)) draft.agent = 'assistant';
       if (draft.team && !(options.teams ?? []).some((item) => item.id === draft.team)) draft.team = '';
       const usable = options.providers.filter((item) => item.available);
@@ -92,7 +95,7 @@ export function createChat({ root, api, chooseSkills, chooseFolder, chooseAssist
         draft.model = '';
       }
       if (!draft.folder && options.folders.length) {
-        draft.folder = options.folders[0];
+        draft.folder = projects.folder(options.folders[0]);
         savePrefs(draft);
       }
     } catch (error) {
@@ -122,7 +125,7 @@ export function createChat({ root, api, chooseSkills, chooseFolder, chooseAssist
   async function refresh() {
     try {
       const data = await api.list();
-      conversations = data.conversations ?? [];
+      conversations = projects.filter(data.conversations ?? []);
       if (active) {
         if (conversations.some((item) => item.id === active.id)) {
           const { conversation } = await api.get(active.id);
@@ -142,6 +145,17 @@ export function createChat({ root, api, chooseSkills, chooseFolder, chooseAssist
       onError(error);
     }
   }
+
+  /** What a conversation is created with: the current choices, inside the current project. */
+  const newConversation = () => ({
+    provider: draft.provider,
+    model: draft.model,
+    agent: draft.agent,
+    team: draft.team,
+    folder: draft.folder,
+    skills: draft.skills,
+    projectId: projects.id(),
+  });
 
   async function persistSettings(patch) {
     Object.assign(draft, patch);
@@ -179,14 +193,7 @@ export function createChat({ root, api, chooseSkills, chooseFolder, chooseAssist
     }
     if (!active) {
       try {
-        const { conversation } = await api.create({
-          provider: draft.provider,
-          model: draft.model,
-          agent: draft.agent,
-          team: draft.team,
-          folder: draft.folder,
-          skills: draft.skills,
-        });
+        const { conversation } = await api.create(newConversation());
         active = conversation;
       } catch (error) {
         onError(error);
@@ -197,13 +204,13 @@ export function createChat({ root, api, chooseSkills, chooseFolder, chooseAssist
   }
 
   function openFolderDialog() {
-    if (!chooseFolder || isRunning()) return;
-    chooseFolder(draft.folder, options.folders, async (picked) => {
+    if (isRunning()) return;
+    projects.chooseFolder(draft.folder, options.folders, async (picked) => {
       rememberFolder(picked);
       draft.folder = picked;
       await loadOptions(picked);
       await persistSettings({ folder: picked });
-    });
+    }, active?.projectId);
   }
 
   function openAssistantDialog() {
@@ -249,14 +256,7 @@ export function createChat({ root, api, chooseSkills, chooseFolder, chooseAssist
     render();
     try {
       if (!active) {
-        const created = await api.create({
-          provider: draft.provider,
-          model: draft.model,
-          agent: draft.agent,
-          team: draft.team,
-          folder: draft.folder,
-          skills: draft.skills,
-        });
+        const created = await api.create(newConversation());
         active = created.conversation;
       }
       const res = await api.send(active.id, {
@@ -650,7 +650,15 @@ export function createChat({ root, api, chooseSkills, chooseFolder, chooseAssist
     textareaRef?.focus();
   }
 
+  /** The person switched project: leave the open chat and show that project's list. */
+  async function reset() {
+    active = null;
+    draft = { ...loadPrefs(), allowEdit: false };
+    await refresh();
+  }
+
   return {
+    reset,
     load: refresh,
     refresh,
     render,

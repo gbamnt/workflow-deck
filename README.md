@@ -8,6 +8,9 @@ Workflow Deck is a local web dashboard for your **Claude Code agents** and your 
 
 ## Features
 
+- **Live team**: several agents from different AIs that write to each other, shown as connected boxes with a chat for each one
+- **Projects**: group folders, and keep every chat and team of a project inside them
+- **Open-source models** through Ollama or any OpenAI-compatible server
 - **Main chat** at the top of the **Now** tab: talk to Claude, Gemini or Codex in one place, pick the project folder from a built-in folder browser (recents, search, drives, navigate or paste), switch between 3 visible AI buttons, choose a **Team** or assistant from a searchable card picker, and keep your chat history saved locally. All three AIs can optionally edit files inside a project folder with no code to type, automatic backups and one-click undo (Claude via its restricted edit hook; Gemini and Codex stay read-only while the server validates and writes token-marked file blocks)
 - **Agents board**: each Claude Code session and subagent is an animated card showing what it is doing, who asked for it, its model, tools, skills, MCP servers, tokens and time
 - **Plan limits** at the top of every tab: how much is left of the Claude 5-hour and weekly windows, the ChatGPT one and the Gemini ones, with the time each renews. Read on this computer only (the `/usage` cache, the Habblaud statusline capture if you have it, Codex session files, and the local server of the Antigravity app while it is open, whose access code is sent only to 127.0.0.1), so the number is as recent as your last use. When Antigravity is closed the last Gemini numbers stay, dimmed
@@ -99,6 +102,22 @@ Routines and **Ask for help** always stay **read-only**. In Chat, each conversat
 4. **Gemini and Codex**: neither CLI is ever given write permissions; both keep their existing read-only locks. When edit mode is on, the prompt asks for complete file blocks marked with a random per-turn identifier. On the final answer of that turn, the server (`server/chat/file-blocks.js`) parses and validates every block atomically using the same `server/chat/paths.js` rules and `server/chat/backup.js` manifest as Claude. Forged blocks without the round's identifier are ignored; any incomplete, oversized, binary, or refused-path block cancels all writes for that round and displays the reason. Files are never deleted.
 5. After each reply, the changed files are listed with an **Undo** button that restores backups and deletes files created in that turn. If a file changed again after the reply, Workflow Deck warns you and asks for confirmation before overwriting it.
 
+## Live team
+
+Create a team of up to 8 agents and give each one a name, an AI (Claude, ChatGPT/Codex, Gemini or an open model), a model and a role. Write to any of them; they write to each other, and answers go back to whoever asked. The map shows who is talking to whom. There is a limit of turns per request and a **Stop** button, and every turn uses the plan of that agent's AI. Team agents are **read-only**.
+
+## Projects
+
+**Projects** (top bar) takes a name and up to 8 folders. With a project selected, the chat and the live team show only its conversations, and new ones work only in its folders; the server enforces it. Claude is confined to those folders. Codex and Gemini cannot write outside them, but their command lines can still **read** other files on your computer.
+
+## Open-source models
+
+Start [Ollama](https://ollama.com) (or an OpenAI-compatible gateway) and its models appear under **Open source**. They can list and read files of the chosen folders; files such as `.env` are refused. By default the deck looks at `http://127.0.0.1:11434/v1` and `http://127.0.0.1:20128/v1`; change them with `WD_OLLAMA_URL`, `WD_OPENAI_URL` and `WD_OPENAI_KEY`. If you point them to a server that is not on your computer, what the agent reads is sent there.
+
+## Signing in
+
+The settings menu has **Sign in** for Claude, ChatGPT (Codex) and Gemini. It opens the program's own sign-in in a terminal (Windows). Workflow Deck never sees your password or token.
+
 ## Agents board
 
 Open the **Agents** tab. It reads the files Claude Code already writes under `~/.claude`, so there is nothing to configure.
@@ -180,7 +199,7 @@ The **Team** tab shows your agent definitions as cards of chiefs and specialists
 
 ## Source tags
 
-The source of each scheduled task is guessed from what it runs: a script of yours inside a project that uses AI is tagged as your AI agent; anything in an installation folder is tagged with the vendor name. If a guess is wrong, open the task and pick the right one. Your choices are saved in `~/.workflow-deck/origins.json`.
+The source of each scheduled task is guessed from what it runs: a script of yours whose name or content calls a model is tagged as your AI agent, and any other script is shown as a plain script (no character, a gear and a "no AI" badge); anything in an installation folder is tagged with the vendor name. If a guess is wrong, open the task and pick the right one. Your choices are saved in `~/.workflow-deck/origins.json`.
 
 ## Security model
 
@@ -190,7 +209,7 @@ This tool can start programs on your computer, so it is deliberately narrow:
 - Every change requires a token generated at each start.
 - A strict Content Security Policy is sent, and the UI never builds HTML from strings.
 - Values reach PowerShell as JSON in an environment variable, never as part of a command line.
-- Opening a terminal takes only an id: the server picks the folder, and the only thing it can launch there is an empty PowerShell or `claude --resume`.
+- Opening a terminal takes only an id: the server picks the folder, and the only things it can launch are an empty PowerShell, `claude --resume` or the sign-in of one of the three AIs.
 - Editing a task's command changes what Windows will run. The previous one is saved in `~/.workflow-deck/backups`.
 - Microsoft system tasks are hidden by default and always read-only.
 

@@ -14,6 +14,8 @@ import { boardItems } from './scheduled.js';
 import { createUsageMeters } from './usage.js';
 import { createTeamView } from './team.js';
 import { createTeamPanel } from './team-panel.js';
+import { createNetworkView } from './network.js';
+import { createProjects } from './projects.js';
 import { createSettingsMenu } from './settings-menu.js';
 import { createAgentsList } from './agents-list.js';
 import { createChat } from './chat.js';
@@ -302,8 +304,27 @@ const agentsView = createAgentsView({
 });
 
 const agentsList = createAgentsList({ root: $('#agents-list'), onOpen: openBoardItem });
+const projects = createProjects({
+  select: $('#project-select'),
+  button: $('#project-manage'),
+  dialog: $('#project-dialog'),
+  chooseFolder,
+  confirm: (message) => ask(message, true),
+  onError: report,
+  onChange() {
+    chat.reset();
+    networkView.reload();
+  },
+  api: {
+    list: () => request('GET', '/api/projects'),
+    create: (body) => request('POST', '/api/projects', body),
+    update: (id, body) => request('PUT', `/api/projects/${encodeURIComponent(id)}`, body),
+    remove: (id) => request('DELETE', `/api/projects/${encodeURIComponent(id)}`),
+  },
+});
 const chat = createChat({
   root: $('#chat-root'),
+  projects,
   chooseSkills,
   chooseFolder,
   chooseAssistant,
@@ -437,6 +458,22 @@ teamView = createTeamView({
     undo: () => request('POST', '/api/team/undo'),
   },
 });
+const networkView = createNetworkView({
+  root: $('#view-network'),
+  projects,
+  confirm: (message) => ask(message, true),
+  onError: report,
+  api: {
+    options: (folder) => request('GET', `/api/runs/options?folder=${encodeURIComponent(folder)}`),
+    list: () => request('GET', '/api/network'),
+    get: (id) => request('GET', `/api/network/${encodeURIComponent(id)}`),
+    create: (body) => request('POST', '/api/network', body),
+    update: (id, body) => request('PUT', `/api/network/${encodeURIComponent(id)}`, body),
+    remove: (id) => request('DELETE', `/api/network/${encodeURIComponent(id)}`),
+    send: (id, body) => request('POST', `/api/network/${encodeURIComponent(id)}/messages`, body),
+    stop: (id) => request('POST', `/api/network/${encodeURIComponent(id)}/stop`),
+  },
+});
 let shownView = '';
 
 function applyRuns({ available, runs }) {
@@ -446,7 +483,7 @@ function applyRuns({ available, runs }) {
 
 $('#open-run').addEventListener('click', () => runPanel.open());
 
-const NAV_LABELS = { chat: 'tabChat', now: 'tabNow', team: 'tabTeam', routines: 'tabRoutines' };
+const NAV_LABELS = { network: 'tabNetwork', chat: 'tabChat', now: 'tabNow', team: 'tabTeam', routines: 'tabRoutines' };
 
 function renderTabs() {
   $('#open-run').textContent = t('runAgent');
@@ -456,6 +493,7 @@ function renderTabs() {
   $('#view-agents').hidden = route.view !== 'agents';
   $('#view-flows').hidden = route.view !== 'flows';
   $('#view-team').hidden = route.view !== 'team';
+  $('#view-network').hidden = route.view !== 'network';
   $('#routines-nav').hidden = route.screen !== 'routines';
   document.body.classList.toggle('view-chat-active', route.view === 'chat');
 
@@ -471,6 +509,7 @@ function renderTabs() {
 
   // Read again each time the tab is opened, so new or edited agents show up.
   if (route.view === 'team' && shownView !== 'team' && state.token) teamView.load();
+  if (route.view === 'network' && shownView !== 'network' && state.token) networkView.load();
   shownView = state.token ? route.view : '';
   $('#search').hidden = route.view !== 'tasks';
   const busy = agents.filter((agent) => !['done', 'idle', 'waiting'].includes(agent.activity)).length;
@@ -523,6 +562,7 @@ function connect() {
     flowPanel.update(flows.runs);
   });
   events.addEventListener('chats', () => chat.refresh());
+  events.addEventListener('network', () => networkView.nudge());
   events.addEventListener('error', () => {
     state.connected = false;
     renderChrome();
@@ -554,6 +594,14 @@ const settingsMenu = createSettingsMenu({
   menu: $('#settings-menu'),
   getLanguage,
   getTheme: () => theme,
+  async onLogin(provider) {
+    try {
+      const { demo } = await request('POST', `/api/accounts/${provider}/login`);
+      toast(t(demo ? 'demoNothingOpened' : 'accountOpened'));
+    } catch (error) {
+      report(error);
+    }
+  },
   onLanguage() {
     setLanguage(nextLanguage());
     store('lang', getLanguage());
@@ -571,6 +619,8 @@ const settingsMenu = createSettingsMenu({
     runPanel.render();
     teamView.render();
     teamPanel.render();
+    projects.render();
+    networkView.render();
     chat.render();
   },
   onTheme() {
@@ -581,7 +631,7 @@ const settingsMenu = createSettingsMenu({
 });
 
 document.addEventListener('keydown', (event) => {
-  if ($('#confirm').open || $('#setup').open || $('#folder-picker').open || $('#assistant-picker').open) return;
+  if ($('#confirm').open || $('#setup').open || $('#folder-picker').open || $('#assistant-picker').open || $('#project-dialog').open || document.querySelector('.net-dialog')?.open) return;
   if (event.key === 'Escape' && usageMeters.isOpen()) {
     event.preventDefault();
     usageMeters.close({ returnFocus: true });
@@ -636,8 +686,9 @@ renderTabs();
 renderNowMode();
 agentsList.render();
 agentsView.render();
-loadSession().catch(() => {}).finally(() => {
+loadSession().catch(() => {}).finally(async () => {
   // Opening straight on the team tab needs the session first.
+  await projects.load();
   renderTabs();
   chat.load();
   connect();

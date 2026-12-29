@@ -5,6 +5,8 @@ import { prepareNowList } from './nav.js';
 
 const QUIET_ACTIVITIES = new Set(['done', 'idle', 'waiting', 'thinking']);
 
+const kindOf = (row) => (row.kind === 'task' ? row.workflow?.origin?.type ?? 'script' : 'ai');
+
 function describeDoing(row) {
   if (row.kind === 'task') {
     const status = row.activity === 'running'
@@ -37,14 +39,15 @@ export function createAgentsList({ root, onOpen }) {
       const [status, detail] = describeDoing(row);
       return h('button', {
         type: 'button',
-        class: `now-row ${row.kind === 'task' ? 'task' : ''}`,
+        class: `now-row ${row.kind === 'task' ? 'task' : ''}${row.kind === 'task' && row.workflow?.origin?.type !== 'ai' ? ' plain' : ''}`,
         dataset: { state: row.activity },
         onClick: () => onOpen(row.id),
       },
       h('span', { class: 'now-project' }, row.project),
       h('span', { class: 'now-assistant' },
         h('strong', {}, row.name),
-        row.role ? h('small', { class: 'muted' }, row.role) : null),
+        row.role ? h('small', { class: 'muted' }, row.role) : null,
+        h('span', { class: `kind-badge ${kindOf(row)}` }, t(`kind_${kindOf(row)}`))),
       h('span', { class: 'now-doing' },
         h('span', { class: 'now-status' }, status),
         detail ? h('small', { class: 'now-target' }, detail) : null));

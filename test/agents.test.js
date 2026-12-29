@@ -330,10 +330,10 @@ test('a ChatGPT run is read-only, takes the chosen model and reports what it is 
     calls.push(call);
     return child;
   };
-  const providers = createProviders({ claude: null, codex: 'codex.exe', gemini: null, codexHome: home });
+  const providers = createProviders({ claude: null, codex: 'codex.exe', gemini: null, open: null, codexHome: home });
   const runner = createRunner({ home, spawn, providers });
   const { providers: listed } = await runner.options(home);
-  assert.deepEqual(listed.map((item) => [item.id, item.available]), [['claude', false], ['codex', true], ['gemini', false]]);
+  assert.deepEqual(listed.map((item) => [item.id, item.available]), [['claude', false], ['codex', true], ['gemini', false], ['open', false]]);
   assert.deepEqual(listed[1].models, ['gpt-a']);
   await assert.rejects(runner.start({ provider: 'gemini', agent: 'critic', folder: home, prompt: 'x' }), /not enabled/);
   await assert.rejects(runner.start({ provider: 'codex', model: 'gpt-hidden', agent: 'critic', folder: home, prompt: 'x' }), /Unknown model/);

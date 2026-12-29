@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/flows.css">
   <link rel="stylesheet" href="/team.css">
   <link rel="stylesheet" href="/pickers.css">
+  <link rel="stylesheet" href="/network.css">
 </head>
 <body>
   <header class="topbar">
@@ -21,11 +22,13 @@
     </div>
     <nav class="tabs">
       <a href="#chat" data-nav="chat"></a>
+      <a href="#network" data-nav="network"></a>
       <a href="#agents" data-nav="now"></a>
       <a href="#team" data-nav="team"></a>
       <a href="#flows" data-nav="routines"></a>
     </nav>
     <div class="top-actions">
+      <div class="project-switch"><select id="project-select"></select><button id="project-manage" type="button" class="btn ghost sm"></button></div>
       <div id="usage" class="usage-wrap" hidden></div>
       <span id="live" class="live" role="status"></span>
       <input id="search" type="search" autocomplete="off" spellcheck="false" hidden>
@@ -96,6 +99,8 @@
 
   <main id="view-team" hidden></main>
 
+  <main id="view-network" class="routine-view" hidden></main>
+
   <main id="view-flows" class="routine-view" hidden>
     <div class="flows-bar">
       <span class="muted" data-i18n="flowHint"></span>
@@ -121,6 +126,7 @@
   <dialog id="confirm" class="confirm"></dialog>
   <dialog id="folder-picker" class="confirm picker-dialog"></dialog>
   <dialog id="assistant-picker" class="confirm picker-dialog"></dialog>
+  <dialog id="project-dialog" class="confirm project-dialog"></dialog>
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <script type="module" src="/app.js"></script>

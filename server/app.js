@@ -73,7 +73,7 @@ function readJsonBody(req) {
   });
 }
 
-export function createApp({ adapter, agents = null, runner = null, origins = createOriginResolver(), publicDir, version = '0.0.0', pollMs = 3000, catalog = null, terminal = null, flows = null, chat = null, backup = () => {}, usage = null, usageMs = 15_000, team = null, token = randomBytes(24).toString('hex') }) {
+export function createApp({ adapter, agents = null, runner = null, origins = createOriginResolver(), publicDir, version = '0.0.0', pollMs = 3000, catalog = null, terminal = null, flows = null, chat = null, network = null, projects = null, backup = () => {}, usage = null, usageMs = 15_000, team = null, token = randomBytes(24).toString('hex') }) {
   let state = { workflows: [], error: null, loaded: false };
   let serialized = '';
   let refreshing = null;
@@ -92,6 +92,8 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
   const flowsFrame = () => `event: flows\ndata: ${JSON.stringify(flows.snapshot())}\n\n`;
   // Conversation content always requires the session token; SSE only nudges open tabs to refresh.
   const chatsFrame = () => `event: chats\ndata: ${JSON.stringify({ updatedAt: new Date().toISOString() })}\n\n`;
+
+  const networkFrame = () => `event: network\ndata: ${JSON.stringify({ updatedAt: new Date().toISOString() })}\n\n`;
 
   /** The person's own workflows also appear on the board, grouped with the agents of the same project. */
   function placeOnBoard(workflows) {
@@ -462,6 +464,47 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
       }
     }
 
+    // Opens the AI program's own sign-in in a terminal window.
+    if (req.method === 'POST' && resource === 'accounts' && terminal && parts.length === 3 && parts[2] === 'login') {
+      assertToken(req);
+      await terminal.login(parts[1]);
+      return sendJson(res, 200, { ok: true, demo: Boolean(terminal.demo) });
+    }
+
+    if (resource === 'projects' && projects) {
+      assertToken(req);
+      if (req.method === 'GET' && parts.length === 1) return sendJson(res, 200, projects.list());
+      if (req.method === 'POST' && parts.length === 1) return sendJson(res, 200, { ok: true, project: projects.create(await readJsonBody(req) ?? {}) });
+      if (req.method === 'PUT' && parts.length === 2) return sendJson(res, 200, { ok: true, project: projects.update(id, await readJsonBody(req) ?? {}) });
+      if (req.method === 'DELETE' && parts.length === 2) {
+        projects.remove(id);
+        return sendJson(res, 200, { ok: true });
+      }
+    }
+
+    if (resource === 'network' && network) {
+      // The messages hold whatever the agents read, so every call needs the page's token.
+      assertToken(req);
+      if (req.method === 'GET' && parts.length === 1) return sendJson(res, 200, network.list());
+      if (req.method === 'POST' && parts.length === 1) {
+        return sendJson(res, 200, { ok: true, network: network.create(await readJsonBody(req) ?? {}) });
+      }
+      if (req.method === 'GET' && parts.length === 2) return sendJson(res, 200, { network: network.get(id) });
+      if (req.method === 'PUT' && parts.length === 2) {
+        return sendJson(res, 200, { ok: true, network: network.update(id, await readJsonBody(req) ?? {}) });
+      }
+      if (req.method === 'DELETE' && parts.length === 2) {
+        network.remove(id);
+        return sendJson(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && parts.length === 3 && sub === 'messages') {
+        return sendJson(res, 200, { ok: true, network: await network.send(id, await readJsonBody(req) ?? {}) });
+      }
+      if (req.method === 'POST' && parts.length === 3 && sub === 'stop') {
+        return sendJson(res, 200, { ok: true, network: network.stop(id) });
+      }
+    }
+
     if (resource === 'runs' && runner) {
       if (req.method === 'GET' && parts.length === 1) {
         assertToken(req);
@@ -599,6 +642,7 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
     refresh,
     broadcastFlows() { if (flows) for (const client of clients) client.write(flowsFrame()); },
     broadcastChats() { if (chat) for (const client of clients) client.write(chatsFrame()); },
+    broadcastNetwork() { if (network) for (const client of clients) client.write(networkFrame()); },
     close() {
       if (poller) clearInterval(poller);
       if (agentsPoller) clearInterval(agentsPoller);

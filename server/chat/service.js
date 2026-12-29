@@ -11,7 +11,7 @@ import { assertEditableFolder } from './paths.js';
 import { startOrchestratedTeam } from './team-orchestrator.js';
 import { finalizeTurnChanges, undoTurn } from './undo.js';
 
-const VALID_PROVIDERS = new Set(['claude', 'codex', 'gemini']);
+const VALID_PROVIDERS = new Set(['claude', 'codex', 'gemini', 'open']);
 const MAX_GEMINI_HISTORY_PROMPT = 18_000;
 const MAX_TITLE = 60;
 const MAX_DISPLAY_ANSWER = 20_000;
@@ -48,6 +48,7 @@ function summaryOf(conv) {
     provider: conv.provider,
     model: conv.model,
     agent: conv.agent,
+    projectId: conv.projectId || '',
     team: conv.team || '',
     folder: conv.folder,
     allowEdit: conv.allowEdit,
@@ -62,6 +63,7 @@ export function createChatService({
   store,
   runner,
   team = null,
+  projects = null,
   undoRoot = join(homedir(), '.workflow-deck', 'undo'),
   onChange = () => {},
   pathOptions = {},
@@ -240,7 +242,9 @@ export function createChatService({
       : current.provider;
     const model = patch.model !== undefined ? String(patch.model ?? '') : current.model;
     const agent = patch.agent !== undefined ? String(patch.agent || 'assistant') : current.agent;
-    const folder = patch.folder !== undefined ? String(patch.folder ?? '') : current.folder;
+    const asked = patch.folder !== undefined ? String(patch.folder ?? '') : current.folder;
+    // A chat of a project never leaves its folders, whatever the request says.
+    const folder = current.projectId ? projects.folderFor(current.projectId, asked) : asked;
     const skills = Array.isArray(patch.skills) ? patch.skills.map(String) : current.skills;
     const currentTeam = current.team || '';
     const nextTeam = patch.team !== undefined ? String(patch.team ?? '').trim() : currentTeam;
@@ -273,7 +277,7 @@ export function createChatService({
       syncRuns();
       return store.get(id);
     },
-    create({ title = '', provider = 'claude', model = '', agent = 'assistant', team: teamId = '', folder = '', skills = [] } = {}) {
+    create({ title = '', provider = 'claude', model = '', agent = 'assistant', team: teamId = '', folder = '', skills = [], projectId = '' } = {}) {
       const now = new Date().toISOString();
       const chosenProvider = VALID_PROVIDERS.has(provider) ? provider : 'claude';
       const cleanTeam = String(teamId ?? '').trim();
@@ -284,7 +288,8 @@ export function createChatService({
         model: String(model ?? ''),
         agent: String(agent || 'assistant'),
         team: cleanTeam,
-        folder: String(folder ?? ''),
+        projectId: String(projectId ?? ''),
+        folder: projectId ? projects.folderFor(String(projectId), folder) : String(folder ?? ''),
         skills: Array.isArray(skills) ? skills.map(String) : [],
         allowEdit: false,
         providerSessionId: '',
@@ -329,6 +334,7 @@ export function createChatService({
       if (!prompt) throw new ValidationError('Write a message before sending', 'prompt_required');
 
       const merged = normalizeSettings(current, payload);
+      const scope = merged.projectId ? projects.scope(merged.projectId, merged.folder) : null;
       const turnId = randomUUID();
       const undoDir = merged.allowEdit ? join(undoRoot, merged.id, turnId) : null;
       let resolvedTeam = null;
@@ -386,6 +392,7 @@ export function createChatService({
           skills: merged.skills,
           prompt,
           team: resolvedTeam,
+          scope,
           editToken,
           onProgress: ({ workingMember, membersCalled }) => {
             let conv;
@@ -462,7 +469,7 @@ export function createChatService({
         skills: merged.skills,
         prompt: effectivePrompt,
       };
-      const internal = { chat: true, label: prompt.slice(0, 80) };
+      const internal = { chat: true, label: prompt.slice(0, 80), ...(scope ? { scope } : {}) };
 
       if (resolvedTeam) {
         startRequest.agent = resolvedTeam.chief.name;
@@ -487,7 +494,7 @@ export function createChatService({
           effectivePrompt = `${effectivePrompt}\n\n${buildFileEditPrompt(editToken)}`;
           startRequest.prompt = effectivePrompt;
         }
-      } else if (merged.provider === 'gemini') {
+      } else if (merged.provider === 'gemini' || merged.provider === 'open') {
         if (merged.providerSessionId) {
           internal.conversationId = merged.providerSessionId;
         } else if (merged.turns.length > 0) {

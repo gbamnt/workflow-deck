@@ -8,7 +8,7 @@ import { createOriginResolver } from './origin.js';
 import { createApp } from './app.js';
 import { createCatalog } from './agents/catalog.js';
 import { createDemoUsage, createUsageSource } from './agents/usage.js';
-import { findClaude } from './agents/providers.js';
+import { findAntigravity, findClaude, findCodex } from './agents/providers.js';
 import { createTerminal } from './terminal.js';
 import { createDemoAgents, createDemoCatalog, demoDefinitions } from './agents/demo.js';
 import { createTeamService, projectFolders } from './agents/team.js';
@@ -21,6 +21,8 @@ import { createFlowEngine } from './flows/engine.js';
 import { createFlowStore } from './flows/store.js';
 import { createChatStore } from './chat/store.js';
 import { createChatService } from './chat/service.js';
+import { createNetworkService } from './network/service.js';
+import { createProjectService } from './projects/service.js';
 import { createDemoAdapter } from './adapters/demo.js';
 import { createWindowsAdapter } from './adapters/windows.js';
 import { createEmptyAdapter } from './adapters/none.js';
@@ -158,7 +160,9 @@ async function main() {
     ? createDemoRunner({ teamService: team })
     : createRunner({ home: claudeHome, geminiConfig, knownFolders, catalog, teamService: team });
   // Demo mode opens nothing and changes nothing on the computer.
-  const terminal = options.demo ? { demo: true, open: async () => {} } : createTerminal({ claude: findClaude() });
+  const terminal = options.demo
+    ? { demo: true, open: async () => {}, login: async () => {} }
+    : createTerminal({ claude: findClaude(), clis: { claude: findClaude, codex: findCodex, gemini: findAntigravity } });
   const origins = createOriginResolver({ file: options.demo ? null : join(homedir(), '.workflow-deck', 'origins.json') });
   // Claude, Antigravity and ChatGPT (Codex) sessions appear through their transcripts; ad-hoc runs are added here.
   const board = options.demo ? agents : {
@@ -184,22 +188,34 @@ async function main() {
   const flowStore = createFlowStore({ dir: options.demo ? null : join(homedir(), '.workflow-deck') });
   let broadcastFlows = () => {};
   const flows = createFlowEngine({ runner, store: flowStore, onChange: () => broadcastFlows() });
+  const projects = createProjectService({
+    store: createChatStore({ dir: options.demo ? null : join(homedir(), '.workflow-deck', 'projects') }),
+  });
   const chatStore = createChatStore({ dir: options.demo ? null : join(homedir(), '.workflow-deck', 'chats') });
   let broadcastChats = () => {};
   const chat = createChatService({
     store: chatStore,
     runner,
     team,
+    projects,
     undoRoot: join(homedir(), '.workflow-deck', 'undo'),
     onChange: () => broadcastChats(),
   });
+  let broadcastNetwork = () => {};
+  const network = createNetworkService({
+    store: createChatStore({ dir: options.demo ? null : join(homedir(), '.workflow-deck', 'networks') }),
+    runner,
+    projects,
+    onChange: () => broadcastNetwork(),
+  });
   const app = createApp({
-    adapter, agents: board, runner, flows, chat, usage, team, origins, publicDir: PUBLIC_DIR, version, terminal,
+    adapter, agents: board, runner, flows, chat, network, projects, usage, team, origins, publicDir: PUBLIC_DIR, version, terminal,
     catalog: options.demo ? createDemoCatalog() : catalog,
     backup: options.demo ? undefined : backupAction,
   });
   broadcastFlows = app.broadcastFlows;
   broadcastChats = app.broadcastChats;
+  broadcastNetwork = app.broadcastNetwork;
   flows.start();
   const port = await listen(app.server, options.port, PORT_ATTEMPTS);
   const url = `http://${HOST}:${port}`;

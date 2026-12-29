@@ -2,7 +2,9 @@
 import { h, icon } from './dom.js';
 import { t } from './i18n.js';
 
-export function createSettingsMenu({ root, button, menu, getLanguage, getTheme, onLanguage, onTheme }) {
+const ACCOUNTS = [['claude', 'Claude'], ['codex', 'ChatGPT (Codex)'], ['gemini', 'Gemini']];
+
+export function createSettingsMenu({ root, button, menu, getLanguage, getTheme, onLanguage, onTheme, onLogin }) {
   const isOpen = () => !menu.hidden;
   const items = () => [...menu.querySelectorAll('[role="menuitem"]')];
 
@@ -52,6 +54,17 @@ export function createSettingsMenu({ root, button, menu, getLanguage, getTheme, 
       },
       h('span', {}, t('theme')),
       h('strong', { class: 'menu-val' }, icon(isDark ? 'moon' : 'sun'), t(isDark ? 'themeDark' : 'themeLight'))),
+      ...ACCOUNTS.map(([id, name]) => h('button', {
+        type: 'button',
+        class: 'menu-item',
+        role: 'menuitem',
+        onClick: () => {
+          close();
+          onLogin(id);
+        },
+      },
+      h('span', {}, t('accountSignIn')),
+      h('strong', { class: 'menu-val' }, name))),
     );
 
     if (activeIndex >= 0 && isOpen()) {

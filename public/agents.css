@@ -434,3 +434,10 @@
   .now-row { grid-template-columns: 1fr; gap: var(--space-1); }
 }
 
+
+/* what runs: an AI, or just a program */
+.kind-badge { display: inline-block; width: fit-content; margin-left: var(--space-2); padding: 0 7px; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); color: var(--muted); font-size: 10.5px; }
+.kind-badge.ai { border-color: var(--accent); color: var(--accent); }
+.agent-card.plain { background: var(--surface-1); border-style: dashed; --state: var(--grey); }
+.agent-card.plain .stage-figure > .icon { width: 40px; height: 40px; fill: none; stroke: var(--muted); stroke-width: 1.4; }
+.agent-card.task:not(.plain) { border-style: solid; }

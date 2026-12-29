@@ -13,6 +13,7 @@ import { redact } from './activity.js';
 import { summarizeFileEditBlocks } from '../chat/file-blocks.js';
 import { ConflictError, NotFoundError } from '../errors.js';
 import { ValidationError } from '../schedule.js';
+import { scopeInstructions } from '../projects/service.js';
 
 const MAX_PROMPT = 8000;
 const MAX_PROMPT_INTERNAL = 30_000;
@@ -62,7 +63,7 @@ export function createRunner({
     claude: cli === undefined ? findClaude() : cli,
     budgetUsd,
     teamBudgetUsd,
-    ...(cli === undefined ? {} : { codex: null, gemini: null }),
+    ...(cli === undefined ? {} : { codex: null, gemini: null, open: null }),
   });
   const usable = (provider) => Boolean(provider?.cli);
   const runs = new Map();
@@ -194,6 +195,7 @@ export function createRunner({
     const instructions = [
       rawBody,
       ...(team ? [buildTeamChiefDirective(team)] : []),
+      ...(internal?.scope ? [scopeInstructions(internal.scope)] : []),
       ...skillGuides,
     ].join('\n\n');
     const teamSpec = team
@@ -222,6 +224,7 @@ export function createRunner({
       edit,
       team: teamSpec,
       conversationId: internal?.conversationId || '',
+      addDirs: internal?.scope?.extra ?? [],
     });
     if (command.agents) await writeFile(agentsFile, JSON.stringify(command.agents), 'utf8');
     if (edit && settingsFile) {

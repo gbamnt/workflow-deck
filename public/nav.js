@@ -16,6 +16,9 @@ export function parseRoute(hash = '') {
   if (clean === 'agents' || clean === 'now') {
     return { screen: 'now', view: 'agents', routineTab: null };
   }
+  if (clean === 'network') {
+    return { screen: 'network', view: 'network', routineTab: null };
+  }
   if (clean === 'team') {
     return { screen: 'team', view: 'team', routineTab: null };
   }

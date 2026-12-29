@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { ValidationError } from '../schedule.js';
+import { OPEN_SCRIPT } from './open.js';
 
 export const CLAUDE_TOOLS = ['Read', 'Grep', 'Glob'];
 export const CLAUDE_EDIT_TOOLS = ['Read', 'Grep', 'Glob', 'Edit', 'Write'];
@@ -276,7 +277,39 @@ function geminiReader(_onActivity, _onEvent, { maxOutput = MAX_OUTPUT } = {}) {
   };
 }
 
+/** Asking the local servers takes a moment, so what they answered is kept for a while. */
+function openModels(script) {
+  let cached = { at: -Infinity, ids: [] };
+  return () => {
+    if (Date.now() - cached.at < MODELS_CACHE_MS / 5) return cached.ids;
+    let ids = [];
+    try {
+      ids = execFileSync(process.execPath, [script, '--models'], { encoding: 'utf8', windowsHide: true, timeout: 8000 }).split('\n').filter(Boolean);
+    } catch {
+      // No server answered.
+    }
+    cached = { at: Date.now(), ids };
+    return ids;
+  };
+}
+
+/** The open-model command line prints one JSON object. */
+function openReader() {
+  let out = '';
+  return {
+    push(chunk) { if (out.length < MAX_EDIT_OUTPUT) out += chunk; },
+    finish(code) {
+      const body = parseJson(out.trim().split('\n').pop() ?? '');
+      return {
+        ok: code === 0 && Boolean(body?.ok), result: body?.response ?? '', costUsd: null,
+        tokens: body?.tokens ?? 0, conversationId: '', error: body?.ok ? '' : body?.error ?? '',
+      };
+    },
+  };
+}
+
 export function createProviders({
+  open = openModels(OPEN_SCRIPT),
   claude = findClaude(), codex = findCodex(), gemini = findAntigravity(), geminiModels = gemini ? antigravityModels(gemini) : () => [],
   codexHome = join(homedir(), '.codex'), budgetUsd = 1, teamBudgetUsd = TEAM_BUDGET_USD,
 } = {}) {
@@ -290,7 +323,7 @@ export function createProviders({
       confined: true,
       models: () => CLAUDE_MODELS,
       reader: claudeReader,
-      command({ prompt, model, definition, body, sessionId, agentsFile, settingsFile = null, tools = CLAUDE_TOOLS, resume = null, edit = false, team = null }) {
+      command({ prompt, model, definition, body, sessionId, agentsFile, settingsFile = null, tools = CLAUDE_TOOLS, resume = null, edit = false, team = null, addDirs = [] }) {
         const chosen = model || (definition.model !== 'inherit' ? definition.model : '');
         // A follow-up continues a conversation, in a copy of it when someone else may be writing to it.
         const session = !resume ? ['--session-id', sessionId]
@@ -323,6 +356,8 @@ export function createProviders({
             '--permission-mode', permissionMode, '--permission-prompts', 'none', '--max-budget-usd', String(maxBudget),
             ...(edit && settingsFile ? ['--settings', settingsFile] : []),
             '--agents', agentsFile, '--agent', definition.name,
+            // The other folders of the project; everything else stays out of reach.
+            ...addDirs.flatMap((dir) => ['--add-dir', dir]),
             ...(chosen ? ['--model', chosen] : []),
           ],
           stdin: prompt,
@@ -384,6 +419,24 @@ export function createProviders({
           stdin: '',
           // The rules go in the file the runner already writes and removes for each run.
           agents: GEMINI_SETTINGS,
+        };
+      },
+    },
+    {
+      id: 'open',
+      label: 'Open source',
+      // Only there when a server answers with at least one model.
+      get cli() { return open && open().length ? process.execPath : null; },
+      get reason() { return open && open().length ? '' : 'missing'; },
+      // Its file tools are ours and stay inside the project folders.
+      confined: true,
+      models: () => (open ? open() : []),
+      reader: openReader,
+      command({ prompt, model, body, folder, addDirs = [] }) {
+        return {
+          args: [OPEN_SCRIPT],
+          stdin: JSON.stringify({ system: body, prompt, model: model || open()[0], folders: [folder, ...addDirs] }),
+          agents: null,
         };
       },
     },

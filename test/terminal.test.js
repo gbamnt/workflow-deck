@@ -1,3 +1,4 @@
+import { createTerminal } from '../server/terminal.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -96,4 +97,16 @@ test('the terminal endpoints need the token and continue the chosen session', as
   } finally {
     await app.close();
   }
+});
+
+test('signing in opens the program of that AI, and only a known one', async () => {
+  const calls = [];
+  const spawn = (command, args) => { calls.push(args); return { on() {}, unref() {} }; };
+  const terminal = createTerminal({ clis: { claude: () => "C:\\a'b\\claude.exe" }, spawn, platform: 'win32' });
+  await terminal.login('claude');
+  const script = Buffer.from(calls[0].at(-1), 'base64').toString('utf16le');
+  assert.equal(script, "& 'C:\\a''b\\claude.exe' auth login");
+  await assert.rejects(terminal.login('codex'), /not installed/);
+  await assert.rejects(terminal.login('toString'), /Unknown account/);
+  assert.equal(calls.length, 1);
 });

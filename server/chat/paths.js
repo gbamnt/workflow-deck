@@ -139,7 +139,6 @@ export function assertEditableFolder(folder, {
     || isSameOrInside(realDeck, real)
     || isSameOrInside(real, realDeck)
     || isSameOrInside(real, realApp)
-    || isSameOrInside(realApp, real)
   ) {
     throw new ValidationError('Edit mode is not allowed for this folder', 'chat_edit_folder_refused');
   }

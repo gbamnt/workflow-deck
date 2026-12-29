@@ -70,7 +70,7 @@ function taskBody({ workflow }) {
   return [
     h('header', {},
       h('strong', { title: workflow.name }, workflow.name),
-      h('small', {}, t(state))),
+      h('small', {}, t(state), h('span', { class: `kind-badge ${workflow.origin?.type ?? 'script'}` }, t(`kind_${workflow.origin?.type ?? 'script'}`)))),
     h('div', { class: 'stage' }, h('div', { class: 'stage-figure' })),
     h('div', { class: 'flow to', title: describeSchedule(workflow.triggers) }, h('b', {}, t('colSchedule')), h('span', {}, describeSchedule(workflow.triggers))),
     h('footer', {},
@@ -161,11 +161,15 @@ export function createAgentsView({ viewport, board, tools, empty, onOpen }) {
     card.signature = signature;
     card.element.dataset.state = agent.activity;
     card.element.classList.toggle('task', agent.kind === 'task');
+    // Only an AI gets a person at a desk; a plain script or program gets a gear.
+    const plain = agent.kind === 'task' && agent.workflow.origin?.type !== 'ai';
+    card.element.classList.toggle('plain', plain);
     card.element.replaceChildren(...(agent.kind === 'task' ? taskBody(agent) : cardBody(agent, parentTitle)));
     // The figure is reused until the activity changes, otherwise its animation would restart.
-    if (agent.activity !== card.figureKey) {
-      card.figureKey = agent.activity;
-      card.figure = character(agent.activity, agent);
+    const figureKey = plain ? 'plain' : agent.activity;
+    if (figureKey !== card.figureKey) {
+      card.figureKey = figureKey;
+      card.figure = plain ? icon('gear') : character(agent.activity, agent);
     }
     card.element.querySelector('.stage-figure').append(card.figure);
   }

@@ -81,7 +81,10 @@ test('classify tells installed programs and Windows apart from personal scripts'
 
 test('classify recognizes AI work from the project or the script, not from folder names', () => {
   const project = { exists: (path) => path === 'E:\\Claude\\studio\\CLAUDE.md', readText: () => '' };
-  assert.deepEqual(classify(flow('powershell.exe', '-File E:\\Claude\\studio\\jobs\\daily.ps1'), project), { type: 'ai', label: 'studio' });
+  assert.deepEqual(classify(flow('powershell.exe', '-File E:\\Claude\\studio\\jobs\\daily.ps1'), project), { type: 'script', label: 'studio' });
+  // A folder called like an AI is only a folder name.
+  const paths = { exists: () => false, readText: () => String.raw`$cofre = 'E:\\Claude'` };
+  assert.equal(classify(flow('powershell.exe', '-File C:\\scripts\\watch.ps1'), paths).type, 'script');
   assert.equal(classify(flow('powershell.exe', '-File E:\\Claude\\other\\daily.ps1'), noFiles).type, 'script');
   const calls = { exists: () => false, readText: () => 'gemini --prompt "hi"' };
   assert.equal(classify(flow('node.exe', 'dist\\server.js', { workdir: 'E:\\office' }), calls).type, 'ai');

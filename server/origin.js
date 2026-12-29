@@ -11,7 +11,9 @@ const SCRIPT = /\.(ps1|js|mjs|cjs|ts|py|cmd|bat|vbs|sh|jar)$/i;
 const INSTALLED = /(?:\\program files(?: \(x86\))?\\|\\programdata\\|\\appdata\\(?:local|roaming)\\|%(?:localappdata|appdata|programfiles(?:\(x86\))?|programdata)%\\)(.+)$/i;
 const AI_EVIDENCE = /\b(claude|codex|gemini|antigravity|openai|anthropic|ollama|llm|gpt-?\d)\b/i;
 const PROJECT_MARKERS = ['.git', 'package.json', 'CLAUDE.md', 'AGENTS.md', '.claude'];
-const AI_MARKERS = ['CLAUDE.md', 'AGENTS.md', '.claude'];
+// Folder paths say where a script works, not that it calls a model ("E:\\Claude" is only a folder name).
+const LOCAL_PATH = /(?:[a-z]:|~|%\w+%|\$\w+)?(?:\\[^\s'"\\]*)+|[a-z]:\/[^\s'"]*/gi;
+const mentionsAi = (text) => AI_EVIDENCE.test(String(text ?? '').replace(LOCAL_PATH, ' '));
 const MAX_SCRIPT_BYTES = 64 * 1024;
 const MAX_LEVELS = 4;
 const CACHE_MS = 60_000;
@@ -90,9 +92,8 @@ export function classify(workflow, files = realFiles) {
   const label = root ? projectName(target, root) : target ? win32.basename(win32.dirname(target)) : programName(command);
   // Paths are left out on purpose: a folder name alone says nothing about what a script does.
   const words = [workflow.name, workflow.description, target ? win32.basename(target) : action.args].join(' ');
-  const isAi = AI_EVIDENCE.test(words)
-    || (target && AI_EVIDENCE.test(files.readText(target)))
-    || (root && AI_MARKERS.some((marker) => files.exists(win32.join(root, marker))));
+  // Only what the script itself says counts: living in a project that uses AI does not make it an agent.
+  const isAi = mentionsAi(words) || Boolean(target && mentionsAi(files.readText(target)));
   return { type: isAi ? 'ai' : 'script', label: label === '.' ? '' : label };
 }
 

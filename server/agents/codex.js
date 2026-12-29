@@ -6,6 +6,9 @@ import { redact } from './activity.js';
 import { activityOf } from './transcript.js';
 import { describeProject, mergeNested, projectFor } from './projects.js';
 
+/** A run started by the dashboard carries instructions around the request; only the request names it. */
+const askedPart = (text) => String(text).replace(/^Your role:[\s\S]*?The request:\s*/, '').replace(/\s*How to work here:[\s\S]*$/, '');
+
 const DEFAULT_WINDOW_MS = 4 * 60 * 60_000;
 const ABOUT_TTL_MS = 5 * 60_000;
 const MAX_FIRST_READ = 24 * 1024 * 1024;
@@ -149,7 +152,7 @@ export function applyCodexRecord(state, record) {
     } else if (payload.type === 'user_message') {
       const text = cleanUserText(payload.message ?? payload.text);
       if (text) {
-        state.task = text.slice(0, TASK_LIMIT);
+        state.task = askedPart(text).slice(0, TASK_LIMIT);
         if (!state.firstTask) state.firstTask = state.task;
       }
       state.turnEnded = false;
@@ -168,7 +171,7 @@ export function applyCodexRecord(state, record) {
     if (payload.type === 'message' && payload.role === 'user') {
       const text = cleanUserText(extractMessageText(payload.content));
       if (text) {
-        state.task = text.slice(0, TASK_LIMIT);
+        state.task = askedPart(text).slice(0, TASK_LIMIT);
         if (!state.firstTask) state.firstTask = state.task;
       }
     } else if (payload.type === 'function_call' || payload.type === 'custom_tool_call') {
