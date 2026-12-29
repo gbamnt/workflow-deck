@@ -256,7 +256,7 @@ test('the workflow endpoints need the page token to change or read an answer', a
   const app = createApp({ adapter: createDemoAdapter({ tickMs: 0 }), flows, publicDir: PUBLIC_DIR, token: 'test-token' });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}/api/flows`;
-  const call = (path, method = 'GET', body, token = 'test-token') => fetch(`${base}${path}`, { method, headers: { 'x-wd-token': token }, body: body && JSON.stringify(body) });
+  const call = (path, method = 'GET', body, token = 'test-token') => fetch(`${base}${path}`, { method, headers: { 'x-wd-token': token, origin: new URL(base).origin }, body: body && JSON.stringify(body) });
   try {
     assert.equal((await call('', 'POST', flowOf([step('s1')]), 'wrong')).status, 403);
     assert.equal((await call('', 'POST', flowOf([]))).status, 400);

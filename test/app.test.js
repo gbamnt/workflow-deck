@@ -22,7 +22,7 @@ const list = async () => (await fetch(`${base}/api/workflows`)).json();
 const find = async (name) => (await list()).workflows.find((w) => w.name === name);
 const send = (method, path, { body, headers = {} } = {}) => fetch(`${base}${path}`, {
   method,
-  headers: { 'x-wd-token': 'test-token', ...headers },
+  headers: { 'x-wd-token': 'test-token', origin: base, ...headers },
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 const url = (workflow, suffix) => `/api/workflows/${encodeURIComponent(workflow.id)}/${suffix}`;

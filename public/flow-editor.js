@@ -1,6 +1,7 @@
 // The side panel of the workflows tab: build or change a workflow (steps, agents, who feeds whom,
 // schedules) and read what each step of a run answered.
 import { h, icon } from './dom.js';
+import { formatError } from './errors.js';
 import { t, absoluteTime, elapsed } from './i18n.js';
 import { pipeline } from './flows.js';
 
@@ -26,13 +27,13 @@ const blankStep = (flow) => {
 
 const blankFlow = (folder = '') => ({ id: null, name: '', folder, enabled: true, triggers: [], steps: [] });
 
-export function createFlowPanel({ element, scrim, api, onError, chooseSkills }) {
+export function createFlowPanel({ element, scrim, api, onError, chooseSkills, chooseFolder }) {
   let mode = null;
   let draft = blankFlow();
   let options = { folders: [], agents: [] };
   let detail = null;
   let detailKey = '';
-  let error = '';
+  let error = null;
 
   function close() {
     mode = null;
@@ -103,7 +104,7 @@ export function createFlowPanel({ element, scrim, api, onError, chooseSkills }) 
       type: 'checkbox',
       checked: step.tools.includes(name),
       onChange: (event) => { step.tools = TOOLS.filter((tool) => (tool === name ? event.target.checked : step.tools.includes(tool))); },
-    }), name)));
+    }), t(`tool_${name}`))));
     const providers = options.providers?.length ? options.providers : [{ id: 'claude', label: 'Claude', available: true, models: MODELS }];
     const chosen = providers.find((item) => item.id === (step.provider || 'claude'));
     const provider = h('select', {
@@ -190,7 +191,7 @@ export function createFlowPanel({ element, scrim, api, onError, chooseSkills }) 
       await api.save(draft.id, draft);
       close();
     } catch (failure) {
-      error = failure.message;
+      error = failure;
       renderEditor();
     } finally {
       button.disabled = false;
@@ -205,11 +206,22 @@ export function createFlowPanel({ element, scrim, api, onError, chooseSkills }) 
       onInput: (event) => { draft.folder = event.target.value; },
       onChange: loadOptions,
     });
+    const folderRow = h('div', { class: 'folder-field-row' },
+      folder,
+      chooseFolder ? h('button', {
+        type: 'button',
+        class: 'btn sm',
+        onClick: () => chooseFolder(draft.folder, options.folders, (picked) => {
+          draft.folder = picked;
+          renderEditor();
+          loadOptions();
+        }),
+      }, icon('folder'), t('folderChoose')) : null);
     element.replaceChildren(
       head(draft.id ? t('flowEditTitle') : t('flowNewTitle')),
       h('form', { class: 'drawer-body flow-form', onSubmit: submit },
         h('label', {}, t('flowName')), name,
-        h('label', {}, t('folderLabel')), folder,
+        h('label', {}, t('folderLabel')), folderRow,
         h('datalist', { id: 'flow-folders' }, options.folders.map((path) => h('option', { value: path }))),
         h('h3', {}, t('flowSteps')),
         h('p', { class: 'muted' }, t('flowStepsNote')),
@@ -223,7 +235,7 @@ export function createFlowPanel({ element, scrim, api, onError, chooseSkills }) 
           onClick: () => { draft.triggers.push({ kind: 'daily', time: '09:00', daysInterval: 1 }); renderEditor(); },
         }, icon('plus'), t('addSchedule')),
         h('p', { class: 'note' }, t('flowReadOnlyNote')),
-        error ? h('p', { class: 'form-error', role: 'alert' }, error) : null,
+        error ? h('p', { class: 'form-error', role: 'alert' }, formatError(error)) : null,
         h('div', { class: 'editor-actions' },
           h('button', { type: 'button', class: 'btn ghost', onClick: close }, t('cancel')),
           h('button', { type: 'submit', class: 'btn primary' }, t('save')))));
@@ -252,7 +264,7 @@ export function createFlowPanel({ element, scrim, api, onError, chooseSkills }) 
         h('span', { class: 'run-status' }, t(`stepState_${step.status}`)),
         step.startedAt ? h('small', {}, elapsed(step.startedAt, step.endedAt ?? undefined)) : null,
         step.costUsd ? h('small', { class: 'muted' }, `US$ ${step.costUsd.toFixed(3)}`) : null),
-      step.error ? h('p', { class: 'bad' }, step.error) : null,
+      step.error ? h('p', { class: 'bad' }, formatError(step)) : null,
       step.result ? [h('pre', {}, step.result), copy] : (step.status === 'done' ? h('p', { class: 'muted' }, t('flowNoAnswer')) : null));
   }
 
@@ -287,7 +299,7 @@ export function createFlowPanel({ element, scrim, api, onError, chooseSkills }) 
     /** A new workflow starts with one empty step, so the first thing to do is write it. */
     openEditor(flow, folder) {
       mode = 'edit';
-      error = '';
+      error = null;
       draft = flow ? structuredClone({ ...flow, nextRun: undefined }) : blankFlow(folder);
       if (!draft.steps.length) draft.steps.push(blankStep(draft));
       show();

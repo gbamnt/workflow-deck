@@ -81,7 +81,7 @@ export function createAgentPanel({ element, scrim, saveModel, loadCatalog, editS
         setup(agent),
         section(t('usedTools'), described(agent.tools, aboutTool)),
         section(t('usedSkills'), described(agent.skills, aboutSkill)),
-        section('MCPs', described(agent.mcps, aboutTool)),
+        section(t('integrations'), described(agent.mcps, aboutTool)),
         section(t('lastActions'), h('ol', { class: 'timeline-list' }, agent.history.map((entry) => h('li', {},
           h('time', {}, absoluteTime(entry.at)),
           h('b', {}, entry.name || t(`a_${entry.kind}`)),

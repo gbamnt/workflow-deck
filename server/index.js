@@ -10,13 +10,17 @@ import { createCatalog } from './agents/catalog.js';
 import { createDemoUsage, createUsageSource } from './agents/usage.js';
 import { findClaude } from './agents/providers.js';
 import { createTerminal } from './terminal.js';
-import { createDemoAgents, createDemoCatalog } from './agents/demo.js';
+import { createDemoAgents, createDemoCatalog, demoDefinitions } from './agents/demo.js';
+import { createTeamService, projectFolders } from './agents/team.js';
 import { createClaudeSource } from './agents/source.js';
 import { createAntigravitySource } from './agents/antigravity.js';
+import { createCodexSource } from './agents/codex.js';
 import { mergeNested } from './agents/projects.js';
 import { createDemoRunner, createRunner } from './agents/runner.js';
 import { createFlowEngine } from './flows/engine.js';
 import { createFlowStore } from './flows/store.js';
+import { createChatStore } from './chat/store.js';
+import { createChatService } from './chat/service.js';
 import { createDemoAdapter } from './adapters/demo.js';
 import { createWindowsAdapter } from './adapters/windows.js';
 import { createEmptyAdapter } from './adapters/none.js';
@@ -109,6 +113,7 @@ async function main() {
 
   const geminiConfig = join(homedir(), '.gemini', 'config');
   const antigravityRoot = join(homedir(), '.gemini', 'antigravity');
+  const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
   const realAdapter = () => {
     const primary = process.platform === 'win32'
       ? createWindowsAdapter({ includeSystem: options.includeSystem })
@@ -121,45 +126,80 @@ async function main() {
   const claudeHome = claudeDir || join(homedir(), '.claude');
   // The board and the runner help each other: runs are labelled, and their folders are suggested.
   let runner = null;
-  const agents = options.demo ? createDemoAgents() : createClaudeSource({ home: claudeHome, describe: (id) => runner?.describe(id) });
+  const agents = options.demo
+    ? createDemoAgents()
+    : createClaudeSource({
+        home: claudeHome,
+        geminiConfig,
+        backupDir: join(homedir(), '.workflow-deck', 'agent-backups'),
+        describe: (id) => runner?.describe(id),
+      });
   const antigravity = options.demo ? null : createAntigravitySource({ root: antigravityRoot });
+  const codex = options.demo ? null : createCodexSource({ codexHome });
+  const claudeConfig = claudeDir ? join(claudeDir, '.claude.json') : join(homedir(), '.claude.json');
   const catalog = createCatalog({
     home: claudeHome,
-    config: claudeDir ? join(claudeDir, '.claude.json') : join(homedir(), '.claude.json'),
+    config: claudeConfig,
     geminiConfig,
     antigravityRoot,
+    codexHome,
   });
-  const knownFolders = () => [...new Set([...agents.folders(), ...(antigravity?.folders() ?? [])])];
-  runner = options.demo ? createDemoRunner() : createRunner({ home: claudeHome, geminiConfig, knownFolders, catalog });
+  const knownFolders = () => [...new Set([...agents.folders(), ...(antigravity?.folders() ?? []), ...(codex?.folders() ?? [])])];
+  const team = createTeamService(options.demo
+    ? { load: async () => demoDefinitions(), demo: true, backupDir: null }
+    : {
+        home: claudeHome,
+        geminiConfig,
+        folders: () => projectFolders(claudeConfig, knownFolders()),
+        file: join(homedir(), '.workflow-deck', 'team.json'),
+        backupDir: join(homedir(), '.workflow-deck', 'agent-backups'),
+      });
+  runner = options.demo
+    ? createDemoRunner({ teamService: team })
+    : createRunner({ home: claudeHome, geminiConfig, knownFolders, catalog, teamService: team });
   // Demo mode opens nothing and changes nothing on the computer.
   const terminal = options.demo ? { demo: true, open: async () => {} } : createTerminal({ claude: findClaude() });
   const origins = createOriginResolver({ file: options.demo ? null : join(homedir(), '.workflow-deck', 'origins.json') });
-  // Claude and Antigravity sessions appear through their transcripts; ad-hoc non-Claude runs are added here.
+  // Claude, Antigravity and ChatGPT (Codex) sessions appear through their transcripts; ad-hoc runs are added here.
   const board = options.demo ? agents : {
     ...agents,
     snapshot: async () => {
-      const [claudeSnap, agySnap] = await Promise.all([agents.snapshot(), antigravity.snapshot()]);
-      return { agents: mergeNested([...claudeSnap.agents, ...agySnap.agents, ...runner.cards()]) };
+      const [claudeSnap, agySnap, codexSnap] = await Promise.all([agents.snapshot(), antigravity.snapshot(), codex.snapshot()]);
+      return { agents: mergeNested([...claudeSnap.agents, ...agySnap.agents, ...codexSnap.agents, ...runner.cards()]) };
     },
-    log: async (id, known) => (id.startsWith('g:') ? antigravity.log(id, known) : agents.log(id, known)),
+    log: async (id, known) => {
+      if (id.startsWith('g:')) return antigravity.log(id, known);
+      if (id.startsWith('c:')) return codex.log(id, known);
+      return agents.log(id, known);
+    },
   };
   const usage = options.demo ? createDemoUsage() : createUsageSource({
     home: claudeHome,
-    config: claudeDir ? join(claudeDir, '.claude.json') : join(homedir(), '.claude.json'),
+    config: claudeConfig,
     tapDir: process.env.HABBLAUD_USAGE_DIR || join(homedir(), '.habblaud', 'usage'),
-    codexHome: process.env.CODEX_HOME || join(homedir(), '.codex'),
+    codexHome,
     antigravityRoot,
   });
   // Workflows are kept in memory in demo mode, and in the user's own folder otherwise.
   const flowStore = createFlowStore({ dir: options.demo ? null : join(homedir(), '.workflow-deck') });
   let broadcastFlows = () => {};
   const flows = createFlowEngine({ runner, store: flowStore, onChange: () => broadcastFlows() });
+  const chatStore = createChatStore({ dir: options.demo ? null : join(homedir(), '.workflow-deck', 'chats') });
+  let broadcastChats = () => {};
+  const chat = createChatService({
+    store: chatStore,
+    runner,
+    team,
+    undoRoot: join(homedir(), '.workflow-deck', 'undo'),
+    onChange: () => broadcastChats(),
+  });
   const app = createApp({
-    adapter, agents: board, runner, flows, usage, origins, publicDir: PUBLIC_DIR, version, terminal,
+    adapter, agents: board, runner, flows, chat, usage, team, origins, publicDir: PUBLIC_DIR, version, terminal,
     catalog: options.demo ? createDemoCatalog() : catalog,
     backup: options.demo ? undefined : backupAction,
   });
   broadcastFlows = app.broadcastFlows;
+  broadcastChats = app.broadcastChats;
   flows.start();
   const port = await listen(app.server, options.port, PORT_ATTEMPTS);
   const url = `http://${HOST}:${port}`;

@@ -37,7 +37,7 @@ const summary = (run) => ({
 
 export function createFlowEngine({ runner, store, now = () => new Date(), tickMs = TICK_MS, onChange = () => {} }) {
   let runs = store.runs().map((run) => (run.status === 'running'
-    ? { ...run, status: 'stopped', endedAt: now().toISOString(), steps: run.steps.map((step) => (FINISHED.has(step.status) ? step : { ...step, status: 'stopped', error: 'The dashboard was closed' })) }
+    ? { ...run, status: 'stopped', endedAt: now().toISOString(), steps: run.steps.map((step) => (FINISHED.has(step.status) ? step : { ...step, status: 'stopped', error: 'The dashboard was closed', errorCode: 'dashboard_closed', errorVars: null })) }
     : run));
   const checked = new Map();
   let timer = null;
@@ -60,6 +60,8 @@ export function createFlowEngine({ runner, store, now = () => new Date(), tickMs
         endedAt: found?.endedAt ?? now().toISOString(),
         result: found?.result ?? '',
         error: ok ? '' : found?.error || 'The agent did not finish',
+        errorCode: ok ? null : (found?.error ? (found.errorCode ?? null) : 'step_not_finished'),
+        errorVars: ok ? null : (found?.error && found?.errorVars ? { ...found.errorVars } : null),
         costUsd: found?.costUsd ?? null,
       });
       changed = true;
@@ -77,7 +79,14 @@ export function createFlowEngine({ runner, store, now = () => new Date(), tickMs
     } catch (error) {
       // No free slot yet: the step waits and is tried again when a run finishes.
       if (error instanceof ConflictError) return false;
-      Object.assign(step, { status: 'failed', startedAt: now().toISOString(), endedAt: now().toISOString(), error: error.message });
+      Object.assign(step, {
+        status: 'failed',
+        startedAt: now().toISOString(),
+        endedAt: now().toISOString(),
+        error: error.message,
+        errorCode: typeof error?.code === 'string' && error.code ? error.code : null,
+        errorVars: error?.vars && typeof error.vars === 'object' ? { ...error.vars } : null,
+      });
       return true;
     }
   }
@@ -87,7 +96,7 @@ export function createFlowEngine({ runner, store, now = () => new Date(), tickMs
     for (const step of run.steps.filter((item) => item.status === 'pending')) {
       const inputs = step.after.map((id) => run.steps.find((item) => item.id === id));
       if (inputs.some((input) => BROKEN.has(input.status))) {
-        Object.assign(step, { status: 'skipped', error: 'An earlier step did not finish' });
+        Object.assign(step, { status: 'skipped', error: 'An earlier step did not finish', errorCode: 'step_dependency_failed', errorVars: null });
         changed = true;
       } else if (inputs.every((input) => input.status === 'done')) {
         changed = (await startStep(run, step)) || changed;
@@ -137,7 +146,7 @@ export function createFlowEngine({ runner, store, now = () => new Date(), tickMs
 
   async function run(flowId, trigger = 'manual') {
     const flow = store.flow(flowId);
-    if (active(flowId)) throw new ConflictError('This workflow is already running');
+    if (active(flowId)) throw new ConflictError('This workflow is already running', 'flow_already_running');
     const started = {
       id: randomUUID(),
       flowId,
@@ -149,7 +158,7 @@ export function createFlowEngine({ runner, store, now = () => new Date(), tickMs
       endedAt: null,
       costUsd: 0,
       reportFile: '',
-      steps: flow.steps.map((step) => ({ ...step, status: 'pending', runId: null, startedAt: null, endedAt: null, result: '', error: '', costUsd: null })),
+      steps: flow.steps.map((step) => ({ ...step, status: 'pending', runId: null, startedAt: null, endedAt: null, result: '', error: '', errorCode: null, errorVars: null, costUsd: null })),
     };
     runs = [started, ...runs].slice(0, 40);
     persist();
@@ -187,13 +196,13 @@ export function createFlowEngine({ runner, store, now = () => new Date(), tickMs
     return created;
   }
 
-  function stopRunning(current, reason) {
+  function stopRunning(current, reason, errorCode = null) {
     for (const step of current.steps) {
       if (step.status === 'running') {
         try { runner.stop(step.runId); } catch { /* already finished */ }
-        Object.assign(step, { status: 'stopped', endedAt: now().toISOString(), error: reason });
+        Object.assign(step, { status: 'stopped', endedAt: now().toISOString(), error: reason, errorCode, errorVars: null });
       } else if (step.status === 'pending') {
-        Object.assign(step, { status: 'stopped', error: reason });
+        Object.assign(step, { status: 'stopped', error: reason, errorCode, errorVars: null });
       }
     }
   }
@@ -209,7 +218,7 @@ export function createFlowEngine({ runner, store, now = () => new Date(), tickMs
     },
     close() {
       clearInterval(timer);
-      for (const current of runs.filter((item) => item.status === 'running')) stopRunning(current, 'The dashboard was closed');
+      for (const current of runs.filter((item) => item.status === 'running')) stopRunning(current, 'The dashboard was closed', 'dashboard_closed');
     },
     snapshot() {
       const at = now();
@@ -224,13 +233,13 @@ export function createFlowEngine({ runner, store, now = () => new Date(), tickMs
     },
     getRun(id) {
       const found = runs.find((item) => item.id === id);
-      if (!found) throw new NotFoundError('Run not found');
+      if (!found) throw new NotFoundError('Run not found', 'run_not_found');
       return found;
     },
     create: (input) => save(input),
     update: (id, input) => save(input, id),
     remove(id) {
-      if (active(id)) throw new ConflictError('Stop the workflow before removing it');
+      if (active(id)) throw new ConflictError('Stop the workflow before removing it', 'flow_running_remove');
       store.remove(id);
       checked.delete(id);
       onChange();
@@ -238,8 +247,8 @@ export function createFlowEngine({ runner, store, now = () => new Date(), tickMs
     run,
     stop(flowId) {
       const current = active(flowId);
-      if (!current) throw new NotFoundError('This workflow is not running');
-      stopRunning(current, 'Stopped');
+      if (!current) throw new NotFoundError('This workflow is not running', 'flow_not_running');
+      stopRunning(current, 'Stopped', 'flow_stopped');
       finish(current);
       persist();
       onChange();

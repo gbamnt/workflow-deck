@@ -1,7 +1,9 @@
 export class ValidationError extends Error {
-  constructor(message) {
+  constructor(message, code = null, vars = null) {
     super(message);
     this.name = 'ValidationError';
+    this.code = code;
+    this.vars = vars ? { ...vars } : null;
   }
 }
 
@@ -25,55 +27,58 @@ function combine(dateString, time) {
   return valid ? result : null;
 }
 
-function boundedInt(value, min, max, label, fallback) {
+function boundedInt(value, min, max, label, fallback, { requiredCode, rangeCode }) {
   if (value === undefined || value === null || value === '') {
     if (fallback !== undefined) return fallback;
-    throw new ValidationError(`${label} is required`);
+    throw new ValidationError(`${label} is required`, requiredCode);
   }
   const n = Number(value);
   if (!Number.isInteger(n) || n < min || n > max) {
-    throw new ValidationError(`${label} must be a whole number between ${min} and ${max}`);
+    throw new ValidationError(`${label} must be a whole number between ${min} and ${max}`, rangeCode, { min, max });
   }
   return n;
 }
 
 export function validateSpec(input, now = new Date()) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new ValidationError('schedule must be an object');
+    throw new ValidationError('schedule must be an object', 'schedule_invalid');
   }
   if (!KINDS.includes(input.kind)) {
-    throw new ValidationError(`kind must be one of: ${KINDS.join(', ')}`);
+    throw new ValidationError(`kind must be one of: ${KINDS.join(', ')}`, 'schedule_invalid_kind');
   }
   if (typeof input.time !== 'string' || !TIME_RE.test(input.time)) {
-    throw new ValidationError('time must look like HH:mm (24h)');
+    throw new ValidationError('time must look like HH:mm (24h)', 'schedule_invalid_time');
   }
 
   const spec = { kind: input.kind, time: input.time, date: toDateString(now) };
 
   if (input.kind === 'once') {
     if (typeof input.date !== 'string' || !combine(input.date, input.time)) {
-      throw new ValidationError('date must be a real calendar date like YYYY-MM-DD');
+      throw new ValidationError('date must be a real calendar date like YYYY-MM-DD', 'schedule_invalid_date');
     }
     spec.date = input.date;
     if (combine(spec.date, spec.time) <= now) {
-      throw new ValidationError('a one-time run must be in the future');
+      throw new ValidationError('a one-time run must be in the future', 'schedule_past_date');
     }
   }
 
   if (input.kind === 'daily') {
-    spec.daysInterval = boundedInt(input.daysInterval, 1, 365, 'daysInterval', 1);
+    spec.daysInterval = boundedInt(input.daysInterval, 1, 365, 'daysInterval', 1, { rangeCode: 'schedule_days_range' });
   }
 
   if (input.kind === 'weekly') {
     const days = Array.isArray(input.daysOfWeek) ? input.daysOfWeek : [];
     if (days.length === 0 || !days.every((d) => DAYS.includes(d))) {
-      throw new ValidationError(`daysOfWeek needs at least one of: ${DAYS.join(', ')}`);
+      throw new ValidationError(`daysOfWeek needs at least one of: ${DAYS.join(', ')}`, 'schedule_weekdays_required');
     }
     spec.daysOfWeek = DAYS.filter((d) => days.includes(d));
   }
 
   if (input.kind === 'interval') {
-    spec.everyMinutes = boundedInt(input.everyMinutes, 1, 1440, 'everyMinutes');
+    spec.everyMinutes = boundedInt(input.everyMinutes, 1, 1440, 'everyMinutes', undefined, {
+      requiredCode: 'schedule_minutes_required',
+      rangeCode: 'schedule_minutes_range',
+    });
   }
 
   return spec;
@@ -112,14 +117,22 @@ export function computeNext(spec, from = new Date()) {
   }
 }
 
+const ACTION_CODES = {
+  command: 'action_invalid_command',
+  args: 'action_invalid_args',
+  workdir: 'action_invalid_workdir',
+};
+
 /** The command a scheduled task runs, as typed by the person. */
 export function validateAction(input) {
   const read = (key, limit) => {
     const value = input?.[key] ?? '';
-    if (typeof value !== 'string' || value.length > limit || /[\r\n\0]/.test(value)) throw new ValidationError(`Invalid ${key}`);
+    if (typeof value !== 'string' || value.length > limit || /[\r\n\0]/.test(value)) {
+      throw new ValidationError(`Invalid ${key}`, ACTION_CODES[key]);
+    }
     return value.trim();
   };
   const action = { command: read('command', 1000), args: read('args', 8000), workdir: read('workdir', 1000) };
-  if (!action.command) throw new ValidationError('The command cannot be empty');
+  if (!action.command) throw new ValidationError('The command cannot be empty', 'action_command_required');
   return action;
 }

@@ -7,33 +7,52 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/agents.css">
+  <link rel="stylesheet" href="/chat.css">
   <link rel="stylesheet" href="/flows.css">
+  <link rel="stylesheet" href="/team.css">
+  <link rel="stylesheet" href="/pickers.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <img src="/favicon.svg" alt="" width="28" height="28">
+      <img src="/favicon.svg" alt="" width="24" height="24">
       <strong>Workflow Deck</strong>
       <span id="source" class="badge"></span>
     </div>
     <nav class="tabs">
-      <a href="#tasks" data-view="tasks"></a>
-      <a href="#agents" data-view="agents"></a>
-      <a href="#flows" data-view="flows"></a>
+      <a href="#chat" data-nav="chat"></a>
+      <a href="#agents" data-nav="now"></a>
+      <a href="#team" data-nav="team"></a>
+      <a href="#flows" data-nav="routines"></a>
     </nav>
     <div class="top-actions">
+      <div id="usage" class="usage-wrap" hidden></div>
       <span id="live" class="live" role="status"></span>
-      <input id="search" type="search" autocomplete="off" spellcheck="false">
-      <button id="lang" type="button" class="btn ghost"></button>
-      <button id="theme" type="button" class="btn ghost square"></button>
+      <input id="search" type="search" autocomplete="off" spellcheck="false" hidden>
+      <div id="settings-wrap" class="settings-wrap">
+        <button id="settings-btn" type="button" class="btn ghost square" aria-haspopup="menu" aria-expanded="false" aria-controls="settings-menu"></button>
+        <div id="settings-menu" class="settings-menu" role="menu" hidden></div>
+      </div>
     </div>
   </header>
-  <div id="usage" class="usage" hidden></div>
 
-  <main id="view-tasks">
+  <main id="view-chat" class="chat-view">
+    <section id="chat-root" class="chat-shell"></section>
+  </main>
+
+  <div id="routines-nav" class="routines-nav" hidden>
+    <nav class="subtabs">
+      <a href="#flows" data-routine-tab="flows"></a>
+      <a href="#tasks" data-routine-tab="tasks"></a>
+    </nav>
+    <p id="routines-note" class="routines-note muted"></p>
+  </div>
+
+  <main id="view-tasks" class="routine-view" hidden>
     <div class="origin-bar">
       <span class="muted" data-i18n="origin"></span>
       <div id="origins" class="segmented" role="tablist"></div>
+      <label class="origin-toggle"><input id="show-other-tasks" type="checkbox"> <span data-i18n="showOtherTasks"></span></label>
     </div>
     <div id="banner" class="banner" role="alert" hidden></div>
     <section id="stats" class="stats"></section>
@@ -60,18 +79,24 @@
 
   <main id="view-agents" class="agents-view" hidden>
     <div class="agents-bar">
+      <div id="now-mode" class="segmented" role="tablist"></div>
       <label><input id="active-only" type="checkbox"> <span data-i18n="activeOnly"></span></label>
-      <span class="muted" data-i18n="agentsHint"></span>
+      <span id="agents-hint" class="muted" data-i18n="agentsHint" hidden></span>
       <button id="open-run" type="button" class="btn primary" hidden></button>
     </div>
-    <p id="agents-empty" class="empty" hidden></p>
-    <div id="viewport" class="board-viewport">
-      <div id="board" class="board"></div>
-      <div id="camera-tools" class="camera-tools"></div>
+    <div id="agents-list"></div>
+    <div id="agents-map-wrap" hidden>
+      <p id="agents-empty" class="empty" hidden></p>
+      <div id="viewport" class="board-viewport">
+        <div id="board" class="board"></div>
+        <div id="camera-tools" class="camera-tools"></div>
+      </div>
     </div>
   </main>
 
-  <main id="view-flows" hidden>
+  <main id="view-team" hidden></main>
+
+  <main id="view-flows" class="routine-view" hidden>
     <div class="flows-bar">
       <span class="muted" data-i18n="flowHint"></span>
       <button id="flow-new" type="button" class="btn primary" data-i18n="flowNew"></button>
@@ -90,8 +115,12 @@
   <aside id="flow-panel" class="drawer flow-drawer" role="dialog" aria-modal="true" aria-labelledby="flow-title" hidden></aside>
   <div id="terminal-scrim" class="scrim" hidden></div>
   <aside id="terminal-panel" class="drawer terminal-drawer" role="dialog" aria-modal="true" aria-labelledby="terminal-title" hidden></aside>
+  <div id="team-scrim" class="scrim" hidden></div>
+  <aside id="team-panel" class="drawer" role="dialog" aria-modal="true" aria-labelledby="team-panel-title" hidden></aside>
   <dialog id="setup" class="confirm setup"></dialog>
   <dialog id="confirm" class="confirm"></dialog>
+  <dialog id="folder-picker" class="confirm picker-dialog"></dialog>
+  <dialog id="assistant-picker" class="confirm picker-dialog"></dialog>
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <script type="module" src="/app.js"></script>

@@ -8,6 +8,7 @@ Workflow Deck is a local web dashboard for your **Claude Code agents** and your 
 
 ## Features
 
+- **Main chat** at the top of the **Now** tab: talk to Claude, Gemini or Codex in one place, pick the project folder from a built-in folder browser (recents, search, drives, navigate or paste), switch between 3 visible AI buttons, choose a **Team** or assistant from a searchable card picker, and keep your chat history saved locally. All three AIs can optionally edit files inside a project folder with no code to type, automatic backups and one-click undo (Claude via its restricted edit hook; Gemini and Codex stay read-only while the server validates and writes token-marked file blocks)
 - **Agents board**: each Claude Code session and subagent is an animated card showing what it is doing, who asked for it, its model, tools, skills, MCP servers, tokens and time
 - **Plan limits** at the top of every tab: how much is left of the Claude 5-hour and weekly windows, the ChatGPT one and the Gemini ones, with the time each renews. Read on this computer only (the `/usage` cache, the Habblaud statusline capture if you have it, Codex session files, and the local server of the Antigravity app while it is open, whose access code is sent only to 127.0.0.1), so the number is as recent as your last use. When Antigravity is closed the last Gemini numbers stay, dimmed
 - **Run an agent** from the dashboard, strictly read-only, and read its answer there
@@ -77,6 +78,27 @@ If you keep Claude Code's files somewhere else, set `CLAUDE_CONFIG_DIR` and the 
 
 Pass options through npm with `--`, for example `npm start -- --port 5000`.
 
+## Main chat
+
+The **Chat** tab opens with a top bar showing the active project folder, team/assistant, and 3 visible AI buttons (**Claude**, **Gemini**, **Codex** — with the reason shown when one is not installed).
+
+- Click the folder button to open the folder picker: recent and known folders at the top, search, browse drives and subfolders (only folder names are listed, local `127.0.0.1` only, token-protected, hidden/system folders and UNC links ignored, fake tree in `--demo`), or paste a path. The same folder picker is available in **Ask for help** and **Routines**.
+- Click the team/assistant button to pick a **Team** (showing name, description and member count) or an individual assistant from searchable cards.
+- Press **Enter** to send (**Shift+Enter** for a new line) and **Stop** to interrupt a reply or orchestrated team turn in progress.
+- Previous conversations are listed on the left with **New chat** and delete. They are stored in `~/.workflow-deck/chats/` (in memory only under `--demo`).
+- Follow-up messages continue the same conversation (`--resume` for Claude, `codex exec resume` for Codex, `--conversation` for Gemini with recent-history fallback when no id is returned).
+- Responses are rendered safely with DOM nodes (never `innerHTML`), and only `http://` and `https://` links are clickable.
+
+### Edit mode (Claude, Gemini and Codex)
+
+Routines and **Ask for help** always stay **read-only**. In Chat, each conversation has a **Can edit files** switch that starts **off**:
+
+1. No code is asked. Turning on **Can edit files** works at once: the server accepts changes only from the dashboard's own page (see "Security model").
+2. Unsafe folders are refused for editing: drive roots, your home folder, any folder containing `~/.claude` or `~/.workflow-deck`, and the Workflow Deck project itself. A folder that only contains the project is accepted, and no file of the project can be written.
+3. **Claude**: when edit mode is on, Claude runs with `--restricted --tools Read,Grep,Glob,Edit,Write --permission-mode acceptEdits --permission-prompts none --strict-mcp-config --disable-slash-commands`, confined to the conversation folder. Before every `Edit` or `Write`, a `PreToolUse` hook (`server/chat/backup-hook.js` + `server/chat/backup.js`) resolves the real path (including `..` and symlinks), blocks anything outside the project folder or inside `.git`, `.claude`, `.gemini`, `.agents`, `.agent`, `.vscode`, `node_modules`, or files named `.env*`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, and saves a backup in `~/.workflow-deck/undo/<chat>/<turn>/`.
+4. **Gemini and Codex**: neither CLI is ever given write permissions; both keep their existing read-only locks. When edit mode is on, the prompt asks for complete file blocks marked with a random per-turn identifier. On the final answer of that turn, the server (`server/chat/file-blocks.js`) parses and validates every block atomically using the same `server/chat/paths.js` rules and `server/chat/backup.js` manifest as Claude. Forged blocks without the round's identifier are ignored; any incomplete, oversized, binary, or refused-path block cancels all writes for that round and displays the reason. Files are never deleted.
+5. After each reply, the changed files are listed with an **Undo** button that restores backups and deletes files created in that turn. If a file changed again after the reply, Workflow Deck warns you and asks for confirmation before overwriting it.
+
 ## Agents board
 
 Open the **Agents** tab. It reads the files Claude Code already writes under `~/.claude`, so there is nothing to configure.
@@ -138,6 +160,24 @@ The **Workflows** tab builds chains of agents. A workflow has a name, a project 
 
 Workflows live in `~/.workflow-deck/flows.json`. Steps are normal runs, so everything under "Running an agent" applies, including the read-only limits.
 
+## Team
+
+The **Team** tab shows your agent definitions as cards of chiefs and specialists, and lets you both **run** and **edit** teams.
+
+### Running a team (Claude, Gemini and Codex)
+
+- Click **Chat with team** on any team card (or pick a team from the Chat team/assistant card picker) to talk to the whole team.
+- **Claude**: the chief runs with `--restricted` and receives the team members as subagents via `--agents` (each with its own description, instructions and model) using `--output-format stream-json --verbose`, so called members, final answer, cost and session id are all captured. Only the chief gets the `Agent` tool; members receive at most the conversation's tools (`Read`, `Grep`, `Glob`, plus `Edit`, `Write` only when edit mode is on) — never `Agent`, `Bash`, `PowerShell` or `WebFetch`. Uses a US$ 5 cap per turn.
+- **Gemini and Codex**: because neither has native subagents, the server (`server/chat/team-orchestrator.js`) runs the chief to plan up to 4 member tasks, runs each chosen member one at a time under the normal read-only locks while showing who is working right now, and lets the chief combine the results into the final answer. Clicking **Stop** aborts the active step and cancels the rest of the round.
+
+### Editing teams
+
+- Create a team (prefix, chief and members), add or edit a member (description, instructions, model), change a team's chief, remove a member, or remove a whole team.
+- Every write to real `.claude/agents/*.md` files requires the session token and must come from the dashboard's own page.
+- Before editing, Workflow Deck copies the original file to `~/.workflow-deck/agent-backups/`. Removing a member or team moves its files there (never permanently deletes them), and **Undo** restores the last change.
+- Names are strictly validated (`^[a-z0-9][a-z0-9-]{0,63}$`, no Windows reserved names), creating never overwrites existing files, symlinks leaving the agents folder are refused, single-line frontmatter values cannot contain line breaks, unknown frontmatter fields and `tools` are preserved when editing, new agents start with `tools: Read, Grep, Glob`, plugin agents are read-only, and `--demo` writes nothing to disk.
+- Reporting overrides (`Reports to` and chief selection) are stored in `~/.workflow-deck/team.json`.
+
 ## Source tags
 
 The source of each scheduled task is guessed from what it runs: a script of yours inside a project that uses AI is tagged as your AI agent; anything in an installation folder is tagged with the vendor name. If a guess is wrong, open the task and pick the right one. Your choices are saved in `~/.workflow-deck/origins.json`.
@@ -146,7 +186,7 @@ The source of each scheduled task is guessed from what it runs: a script of your
 
 This tool can start programs on your computer, so it is deliberately narrow:
 
-- It listens on `127.0.0.1` only and rejects requests with a foreign `Host` or `Origin`.
+- It listens on `127.0.0.1` only and rejects requests with a foreign `Host`, `Origin` or `Sec-Fetch-Site`. A change is accepted only when the browser says it came from the dashboard's own page.
 - Every change requires a token generated at each start.
 - A strict Content Security Policy is sent, and the UI never builds HTML from strings.
 - Values reach PowerShell as JSON in an environment variable, never as part of a command line.
@@ -154,7 +194,7 @@ This tool can start programs on your computer, so it is deliberately narrow:
 - Editing a task's command changes what Windows will run. The previous one is saved in `~/.workflow-deck/backups`.
 - Microsoft system tasks are hidden by default and always read-only.
 
-It has **no user login**. Anyone or any program that can reach the port on your machine can use it. Do not expose it through a proxy or tunnel, and do not run it on a computer you share with people you do not trust.
+It has **no user login** and no unlock code. Those checks stop other web pages, not other programs: any program on your machine that can reach the port can use everything here, including turning on file editing. Do not expose it through a proxy or tunnel, and do not run it on a computer you share with people you do not trust.
 
 ## Limitations
 

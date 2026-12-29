@@ -109,7 +109,8 @@ async function fixture() {
 
 test('the Claude source links subagents to their parent and reads new lines only once', async () => {
   const { home, project, lines } = await fixture();
-  const source = createClaudeSource({ home, now: () => NOW });
+  const backupDir = join(home, 'agent-backups');
+  const source = createClaudeSource({ home, backupDir, now: () => NOW });
   let { agents } = await source.snapshot();
   const session = agents.find((agent) => agent.kind === 'session');
   const sub = agents.find((agent) => agent.kind === 'subagent');
@@ -151,18 +152,33 @@ test('the demo cast has a parent for every subagent and changes over time', asyn
   await assert.rejects(demo.setModel('nobody', 'haiku'), /not found/);
 });
 
-test('the server exposes agents and protects the model change', async () => {
+test('the server exposes agents and protects the model and setup changes', async () => {
   const app = createApp({ adapter: createDemoAdapter(), agents: createDemoAgents(), publicDir: join(tmpdir()), token: 'secret' });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}/api/agents`;
   const put = (model, token) => fetch(`${base}/definitions/researcher/model`, {
-    method: 'PUT', headers: { 'x-wd-token': token }, body: JSON.stringify({ model }),
+    method: 'PUT',
+    headers: { 'x-wd-token': token, origin: new URL(base).origin },
+    body: JSON.stringify({ model }),
+  });
+  const putSetup = (body, token) => fetch(`${base}/definitions/researcher/setup`, {
+    method: 'PUT',
+    headers: { 'x-wd-token': token, origin: new URL(base).origin },
+    body: JSON.stringify(body),
   });
   const listed = await (await fetch(base)).json();
   assert.ok(listed.agents.length > 1);
   assert.equal((await put('haiku', 'wrong')).status, 403);
   assert.equal((await put('gpt', 'secret')).status, 400);
   assert.equal((await put('haiku', 'secret')).status, 200);
+  // Setup refuses granting new tools or clearing tools to "all"
+  const escalated = await putSetup({ tools: ['Read', 'Bash'], skills: [] }, 'secret');
+  assert.equal(escalated.status, 403);
+  assert.equal((await escalated.json()).code, 'setup_tools_escalation');
+  const cleared = await putSetup({ tools: [], skills: [] }, 'secret');
+  assert.equal(cleared.status, 403);
+  assert.equal((await cleared.json()).code, 'setup_tools_escalation');
+  assert.equal((await putSetup({ tools: ['Read'], skills: [] }, 'secret')).status, 200);
   await app.close();
 });
 
@@ -280,15 +296,16 @@ test('starting a run over HTTP needs the session token', async () => {
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}/api/runs`;
   const post = (token) => fetch(base, {
-    method: 'POST', headers: { 'x-wd-token': token }, body: JSON.stringify({ agent: 'critic', folder: 'demo', prompt: 'go' }),
+    method: 'POST', headers: { 'x-wd-token': token, origin: new URL(base).origin }, body: JSON.stringify({ agent: 'critic', folder: 'demo', prompt: 'go' }),
   });
   assert.equal((await post('wrong')).status, 403);
   assert.equal((await post('secret')).status, 200);
-  const listed = await (await fetch(base)).json();
+  assert.equal((await fetch(base)).status, 403);
+  const listed = await (await fetch(base, { headers: { 'x-wd-token': 'secret' } })).json();
   assert.equal(listed.available, true);
   assert.equal(listed.runs.length, 1);
   assert.ok((await (await fetch(`${base}/options?folder=demo`)).json()).agents.length > 1);
-  assert.equal((await fetch(`${base}/${listed.runs[0].id}`, { method: 'DELETE', headers: { 'x-wd-token': 'secret' } })).status, 200);
+  assert.equal((await fetch(`${base}/${listed.runs[0].id}`, { method: 'DELETE', headers: { 'x-wd-token': 'secret', origin: new URL(base).origin } })).status, 200);
   await app.close();
 });
 

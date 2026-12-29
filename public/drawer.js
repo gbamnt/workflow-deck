@@ -1,4 +1,5 @@
 import { h, icon } from './dom.js';
+import { formatError } from './errors.js';
 import { t, absoluteTime, relativeTime, elapsed, describeTrigger } from './i18n.js';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -124,7 +125,7 @@ export function createDrawer({ element, scrim, actions }) {
           editing = null;
           renderTriggers();
         } catch (failure) {
-          error.textContent = failure.message;
+          error.textContent = formatError(failure);
         }
       },
     },
@@ -183,7 +184,7 @@ export function createDrawer({ element, scrim, actions }) {
           editingCommand = false;
           renderCommand();
         } catch (failure) {
-          error.textContent = failure.message;
+          error.textContent = formatError(failure);
         }
       },
     },

@@ -179,7 +179,7 @@ export function createDemoAdapter({ now = () => new Date(), tickMs = SECOND } = 
 
   const need = (id) => {
     const task = tasks.get(id);
-    if (!task) throw new NotFoundError('Workflow not found');
+    if (!task) throw new NotFoundError('Workflow not found', 'workflow_not_found');
     return task;
   };
 
@@ -196,12 +196,12 @@ export function createDemoAdapter({ now = () => new Date(), tickMs = SECOND } = 
     },
     async run(id) {
       const task = need(id);
-      if (task.running) throw new ConflictError('Already running');
+      if (task.running) throw new ConflictError('Already running', 'workflow_already_running');
       start(task);
     },
     async stop(id) {
       const task = need(id);
-      if (!task.running) throw new ConflictError('Not running');
+      if (!task.running) throw new ConflictError('Not running', 'workflow_not_running');
       finish(task, CODE_STOPPED_BY_USER);
     },
     async setEnabled(id, enabled) {
@@ -212,20 +212,20 @@ export function createDemoAdapter({ now = () => new Date(), tickMs = SECOND } = 
     async setTrigger(id, index, spec) {
       const task = need(id);
       if (spec === null) {
-        if (index < 0 || index >= task.triggers.length) throw new NotFoundError('Trigger not found');
+        if (index < 0 || index >= task.triggers.length) throw new NotFoundError('Trigger not found', 'trigger_not_found');
         task.triggers.splice(index, 1);
       } else if (index >= 0 && index < task.triggers.length) {
         task.triggers[index] = { enabled: true, editable: true, ...spec };
       } else if (index === task.triggers.length) {
         task.triggers.push({ enabled: true, editable: true, ...spec });
       } else {
-        throw new NotFoundError('Trigger not found');
+        throw new NotFoundError('Trigger not found', 'trigger_not_found');
       }
       recompute(task);
     },
     async setAction(id, index, action) {
       const task = need(id);
-      if (!task.actions[index]) throw new NotFoundError('Command not found');
+      if (!task.actions[index]) throw new NotFoundError('Command not found', 'command_not_found');
       task.actions[index] = { ...action };
     },
     close() {

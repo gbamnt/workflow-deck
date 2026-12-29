@@ -1,8 +1,18 @@
 /* workflows of agents */
-.flows-bar { display: flex; align-items: center; gap: 12px; padding: 0 0 14px; }
-.flows-bar .muted { flex: 1; }
-#flow-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 16px; align-items: start; }
-.flow-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: grid; gap: 14px; min-width: 0; --state: var(--border-strong); border-top: 3px solid var(--state); }
+.flows-bar { display: flex; align-items: center; gap: var(--space-3); padding: 0 0 var(--space-3); }
+.flows-bar .muted { flex: 1; font-size: var(--text-sm); }
+#flow-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr)); gap: var(--space-4); align-items: start; }
+.flow-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  --state: var(--border-strong);
+  border-top: 2px solid var(--state);
+}
 .flow-card.running { --state: var(--green); }
 .flow-card.failed { --state: var(--red); }
 .flow-card.done { --state: var(--blue); }
@@ -51,7 +61,7 @@
 .drawer.flow-drawer { width: min(640px, 100%); }
 .flow-form { gap: 10px; }
 .flow-form label { color: var(--muted); font-size: 12px; margin-top: 6px; }
-.flow-form h3 { margin: 14px 0 0; font: 600 13px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.flow-form h3 { margin: var(--space-3) 0 0; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
 .flow-form p { margin: 0; }
 .flow-form input:not([type="checkbox"]), .flow-form textarea, .flow-form select { width: 100%; background: var(--surface-2, var(--surface)); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; color: inherit; font: inherit; }
 .flow-form textarea { resize: vertical; }

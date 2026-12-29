@@ -48,8 +48,8 @@ export function createWindowsAdapter({ includeSystem = false } = {}) {
 
   function resolve(id, { write }) {
     const workflow = known.get(id);
-    if (!workflow) throw new NotFoundError('Workflow not found');
-    if (write && workflow.readOnly) throw new ForbiddenError('System tasks are read-only');
+    if (!workflow) throw new NotFoundError('Workflow not found', 'workflow_not_found');
+    if (write && workflow.readOnly) throw new ForbiddenError('System tasks are read-only', 'task_read_only');
     return workflow;
   }
 
@@ -64,12 +64,12 @@ export function createWindowsAdapter({ includeSystem = false } = {}) {
     list,
     async run(id) {
       const workflow = resolve(id, { write: true });
-      if (workflow.status === 'running') throw new ConflictError('Already running');
+      if (workflow.status === 'running') throw new ConflictError('Already running', 'workflow_already_running');
       await action(id, 'run');
     },
     async stop(id) {
       const workflow = resolve(id, { write: true });
-      if (workflow.status !== 'running') throw new ConflictError('Not running');
+      if (workflow.status !== 'running') throw new ConflictError('Not running', 'workflow_not_running');
       await action(id, 'stop');
     },
     async setEnabled(id, enabled) {
@@ -79,14 +79,14 @@ export function createWindowsAdapter({ includeSystem = false } = {}) {
     async setTrigger(id, index, spec) {
       const workflow = resolve(id, { write: true });
       if (index < 0 || index > workflow.triggers.length || (spec === null && index >= workflow.triggers.length)) {
-        throw new NotFoundError('Trigger not found');
+        throw new NotFoundError('Trigger not found', 'trigger_not_found');
       }
       const payload = spec ? { ...spec, daysOfWeek: (spec.daysOfWeek ?? []).map((day) => FULL_DAY[day]) } : null;
       await runScript('schedule.ps1', { id, index, spec: payload });
     },
     async setAction(id, index, action) {
       const workflow = resolve(id, { write: true });
-      if (index >= workflow.actions.length) throw new NotFoundError('Command not found');
+      if (index >= workflow.actions.length) throw new NotFoundError('Command not found', 'command_not_found');
       await runScript('edit-action.ps1', { id, index, ...action });
     },
     close() {},

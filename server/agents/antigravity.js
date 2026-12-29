@@ -108,12 +108,14 @@ const pathFor = (file) => (/^[a-z]:|\\/i.test(file) ? win32 : posix);
 /** Finds the project folder from files touched during the conversation. */
 export function inferProject(files, exists = existsSync) {
   const countsByDir = new Map();
+  const userHome = homedir().toLowerCase();
   for (const file of files) {
     if (isInternalPath(file)) continue;
     const p = pathFor(file);
     let dir = p.dirname(file);
     let chosen = null;
     for (let depth = 0; depth < 8 && dir && p.dirname(dir) !== dir; depth += 1, dir = p.dirname(dir)) {
+      if (dir.toLowerCase() === userHome) break;
       const collects = p.dirname(p.dirname(dir)) === p.dirname(dir);
       if (collects) break;
       if (PROJECT_MARKERS.some((marker) => exists(p.join(dir, marker)))) {
@@ -125,11 +127,12 @@ export function inferProject(files, exists = existsSync) {
       // Fallback: if the path lives under a two-level collector (e.g. D:\workspace\workflow-deck\...), pick the project dir.
       const parts = file.split(/[\\/]/).filter(Boolean);
       if (parts.length >= 4 && /^[a-z]:$/i.test(parts[0]) && !GENERIC.test(parts[2])) {
-        chosen = `${parts[0]}\\${parts[1]}\\${parts[2]}`;
-      } else {
-        chosen = p.dirname(file);
+        const candidate = `${parts[0]}\\${parts[1]}\\${parts[2]}`;
+        if (candidate.toLowerCase() !== userHome) chosen = candidate;
       }
+      if (!chosen && p.dirname(file).toLowerCase() !== userHome) chosen = p.dirname(file);
     }
+    if (!chosen) continue;
     const key = chosen.toLowerCase();
     const prev = countsByDir.get(key) ?? { dir: chosen, count: 0 };
     countsByDir.set(key, { dir: prev.dir, count: prev.count + 1 });
@@ -220,6 +223,7 @@ export function applyAntigravityRecord(state, record) {
   }
 
   if (record.type === 'GENERIC') {
+    if (record.status === 'RUNNING') return state;
     const next = state.pendingToolQueue.shift();
     if (next) {
       state.pending.delete(next.id);
@@ -382,11 +386,15 @@ export function createAntigravitySource({ root = join(homedir(), '.gemini', 'ant
       }
     }
 
+    // Subagents without local files take their parent's project.
+    const projectById = new Map(sessions.map((s) => [`g:${s.id}`, inferProject(s.entry.transcript.files, exists)]));
     const agents = [];
     for (const session of sessions) {
       const { transcript } = session.entry;
       const child = parentByChild.get(session.id);
-      const project = inferProject(transcript.files, exists);
+      const own = projectById.get(`g:${session.id}`);
+      const inherited = child ? projectById.get(child.parentId) : null;
+      const project = (!own.fromFiles && inherited?.fromFiles) ? inherited : own;
       if (project.dir) folders.add(project.dir);
       const activity = activityOf(transcript, now(), { subagent: Boolean(child) });
       const id = `g:${session.id}`;

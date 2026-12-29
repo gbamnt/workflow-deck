@@ -3,7 +3,7 @@ import { NotFoundError } from '../errors.js';
 
 export function createEmptyAdapter() {
   const missing = async () => {
-    throw new NotFoundError('Scheduled tasks are only available on Windows');
+    throw new NotFoundError('Scheduled tasks are only available on Windows', 'scheduler_windows_only');
   };
   return {
     id: 'none',

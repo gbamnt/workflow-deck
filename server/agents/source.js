@@ -1,10 +1,11 @@
 // Reads what Claude Code agents are doing from the files it writes under ~/.claude.
-import { open, readdir, readFile, stat } from 'node:fs/promises';
+import { open, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { activityOf, applyRecord, createTranscript } from './transcript.js';
 import { describeProject, mergeNested, projectFor } from './projects.js';
-import { findDefinition, loadDefinitions, writeModel, writeSetup } from './definitions.js';
+import { assertNoNewTools, findDefinition, loadDefinitions, withModel, withSetup } from './definitions.js';
+import { assertSafeAgentPath, backupAgentFile } from './team-store.js';
 import { redact } from './activity.js';
 import { readLog } from './log.js';
 import { NotFoundError } from '../errors.js';
@@ -99,7 +100,14 @@ async function findSessions(home, since) {
   return found;
 }
 
-export function createClaudeSource({ home = join(homedir(), '.claude'), windowMs = DEFAULT_WINDOW_MS, now = Date.now, describe = () => null } = {}) {
+export function createClaudeSource({
+  home = join(homedir(), '.claude'),
+  windowMs = DEFAULT_WINDOW_MS,
+  now = Date.now,
+  describe = () => null,
+  backupDir = join(homedir(), '.workflow-deck', 'agent-backups'),
+  geminiConfig = '',
+} = {}) {
   const reader = createReader();
   let definitions = new Map();
   const cache = new Map();
@@ -185,18 +193,21 @@ export function createClaudeSource({ home = join(homedir(), '.claude'), windowMs
       const mainId = `s:${session.id}`;
       files.set(mainId, session.file);
       const mainProject = projectFor(main.cwd, main.transcript.files);
-      agents.push(toAgent({
+      const isChat = Boolean(started?.chat);
+      const agentEntry = toAgent({
         id: mainId,
         parentId: null,
         kind: 'session',
         type: started?.agent ?? 'Claude Code',
-        title: redact(started?.prompt?.slice(0, 60) ?? info?.name ?? main.transcript.task.slice(0, 60)),
+        title: isChat ? 'Chat' : redact(started?.prompt?.slice(0, 60) ?? info?.name ?? main.transcript.task.slice(0, 60)),
         entry: main,
         cwd: main.cwd ? startFolder(main.cwd, basename(dirname(session.file))) : '',
         status: info?.status ?? null,
         // Without a live process nobody is waiting for an answer.
         closed: !info,
-      }));
+      });
+      if (isChat) agentEntry.task = '';
+      agents.push(agentEntry);
 
       const subs = await Promise.all(session.subs.map(async (file) => ({
         id: `a:${basename(file, '.jsonl')}`,
@@ -229,7 +240,7 @@ export function createClaudeSource({ home = join(homedir(), '.claude'), windowMs
 
   async function definitionNamed(name, folder) {
     const definition = await findDefinition(home, folder, name);
-    if (!definition) throw new NotFoundError('Agent definition not found');
+    if (!definition) throw new NotFoundError('Agent definition not found', 'agent_definition_not_found');
     return definition;
   }
 
@@ -246,14 +257,23 @@ export function createClaudeSource({ home = join(homedir(), '.claude'), windowMs
       return found;
     },
     async setSetup(name, folder, setup) {
-      await writeSetup((await definitionNamed(name, folder)).file, setup);
+      const definition = await definitionNamed(name, folder);
+      const { file: realFile } = assertSafeAgentPath(definition.file, { home, geminiConfig });
+      const current = await readFile(realFile, 'utf8');
+      assertNoNewTools(current, setup?.tools);
+      const next = withSetup(current, setup);
+      await backupAgentFile(realFile, backupDir);
+      await writeFile(realFile, next, 'utf8');
       cache.clear();
     },
     async setModel(name, model) {
       if (!definitions.has(name)) await snapshot();
       const definition = definitions.get(name);
-      if (!definition) throw new NotFoundError('Agent definition not found');
-      await writeModel(definition.file, model);
+      if (!definition) throw new NotFoundError('Agent definition not found', 'agent_definition_not_found');
+      const { file: realFile } = assertSafeAgentPath(definition.file, { home, geminiConfig });
+      const next = withModel(await readFile(realFile, 'utf8'), model);
+      await backupAgentFile(realFile, backupDir);
+      await writeFile(realFile, next, 'utf8');
       cache.clear();
     },
   };

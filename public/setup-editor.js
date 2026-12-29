@@ -1,5 +1,6 @@
 // A searchable checklist of tools and skills, each with its name and what it does.
 import { h } from './dom.js';
+import { formatError } from './errors.js';
 import { t, getLanguage } from './i18n.js';
 
 export const describe = (item) => item?.[getLanguage()] ?? item?.about ?? item?.en ?? '';
@@ -78,10 +79,10 @@ export function createPicker({ dialog }) {
           return;
         }
         try {
-          await onSave(Object.fromEntries(state.map((group) => [group.key, group.all ? [] : [...group.selected]])));
-          dialog.close();
+          const saved = await onSave(Object.fromEntries(state.map((group) => [group.key, group.all ? [] : [...group.selected]])));
+          if (saved !== false) dialog.close();
         } catch (failure) {
-          error.textContent = failure.message;
+          error.textContent = formatError(failure);
         }
       },
     },

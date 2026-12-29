@@ -1,10 +1,11 @@
 // The side panel that starts a read-only agent and shows what came back.
 import { h, icon } from './dom.js';
+import { formatError } from './errors.js';
 import { t, elapsed } from './i18n.js';
 
 const READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob'];
 
-export function createRunPanel({ element, scrim, api, onError, chooseSkills, editSetup }) {
+export function createRunPanel({ element, scrim, api, onError, chooseSkills, chooseFolder, editSetup }) {
   let runs = [];
   let options = { folders: [], agents: [], providers: [] };
   let isOpen = false;
@@ -32,7 +33,7 @@ export function createRunPanel({ element, scrim, api, onError, chooseSkills, edi
         running ? h('button', { type: 'button', class: 'btn danger', onClick: () => api.stop(run.id).catch(onError) }, icon('stop'), t('stop')) : null),
       h('p', { class: 'muted' }, run.prompt),
       run.result ? h('pre', {}, run.result) : null,
-      run.error ? h('p', { class: 'bad' }, run.error) : null,
+      run.error ? h('p', { class: 'bad' }, formatError(run)) : null,
       run.costUsd ? h('small', { class: 'muted' }, `${t('estimatedUse')}: US$ ${run.costUsd.toFixed(3)}`) : null);
   }
 
@@ -58,6 +59,17 @@ export function createRunPanel({ element, scrim, api, onError, chooseSkills, edi
       onInput: (event) => { draft.folder = event.target.value; },
       onChange: loadAgents,
     });
+    const folderRow = h('div', { class: 'folder-field-row' },
+      folder,
+      chooseFolder ? h('button', {
+        type: 'button',
+        class: 'btn sm',
+        onClick: () => chooseFolder(draft.folder, options.folders, (picked) => {
+          draft.folder = picked;
+          render();
+          loadAgents();
+        }),
+      }, icon('folder'), t('folderChoose')) : null);
     const agent = h('select', {
       id: 'run-agent',
       onChange: (event) => {
@@ -89,10 +101,10 @@ export function createRunPanel({ element, scrim, api, onError, chooseSkills, edi
         type: 'checkbox',
         checked: draft.tools.includes(name),
         onChange: (event) => { draft.tools = READ_ONLY_TOOLS.filter((tool) => (tool === name ? event.target.checked : draft.tools.includes(tool))); },
-      }), name)))
+      }), t(`tool_${name}`))))
       : null;
     const skills = h('div', { class: 'run-skills' },
-      h('span', {}, 'Skills'),
+      h('span', {}, t('skills')),
       draft.skills.length ? h('ul', { class: 'tags' }, draft.skills.map((name) => h('li', {}, name))) : h('span', { class: 'muted' }, t('none')),
       h('button', {
         type: 'button', class: 'btn',
@@ -121,7 +133,7 @@ export function createRunPanel({ element, scrim, api, onError, chooseSkills, edi
       },
     },
     h('label', { for: 'run-folder' }, t('folderLabel')),
-    folder,
+    folderRow,
     h('datalist', { id: 'run-folders' }, options.folders.map((path) => h('option', { value: path }))),
     h('label', { for: 'run-agent' }, t('agentType')),
     agent,

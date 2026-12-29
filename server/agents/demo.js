@@ -1,6 +1,6 @@
 // A made-up production team whose actions follow the clock, for trying the dashboard without Claude Code.
 import { MODELS } from './definitions.js';
-import { NotFoundError } from '../errors.js';
+import { ForbiddenError, NotFoundError } from '../errors.js';
 import { ValidationError } from '../schedule.js';
 
 const STEP_MS = 6000;
@@ -123,17 +123,24 @@ export function createDemoAgents({ now = Date.now } = {}) {
       };
     },
     async definition(name) {
-      if (!models.has(name)) throw new NotFoundError('Agent definition not found');
+      if (!models.has(name)) throw new NotFoundError('Agent definition not found', 'agent_definition_not_found');
       return { name, model: models.get(name), ...setups.get(name), description: 'Demo agent' };
     },
     async setSetup(name, _folder, { tools, skills }) {
-      if (!models.has(name)) throw new NotFoundError('Agent definition not found');
-      if (!Array.isArray(tools) || !Array.isArray(skills)) throw new ValidationError('Tools and skills must be lists of names');
+      if (!models.has(name)) throw new NotFoundError('Agent definition not found', 'agent_definition_not_found');
+      if (!Array.isArray(tools) || !Array.isArray(skills)) throw new ValidationError('Tools and skills must be lists of names', 'setup_invalid_lists');
+      const currentTools = setups.get(name)?.tools ?? [];
+      if (currentTools.length > 0) {
+        const allowed = new Set(currentTools);
+        if (tools.length === 0 || tools.some((tool) => !allowed.has(tool))) {
+          throw new ForbiddenError('Cannot grant tools this agent did not already have', 'setup_tools_escalation');
+        }
+      }
       setups.set(name, { tools, skills });
     },
     async setModel(name, model) {
-      if (!models.has(name)) throw new NotFoundError('Agent definition not found');
-      if (!MODELS.includes(model)) throw new ValidationError(`Unknown model: ${model}`);
+      if (!models.has(name)) throw new NotFoundError('Agent definition not found', 'agent_definition_not_found');
+      if (!MODELS.includes(model)) throw new ValidationError(`Unknown model: ${model}`, 'model_unknown');
       models.set(name, model);
     },
   };
@@ -153,3 +160,38 @@ export function createDemoCatalog() {
   ];
   return { list: async () => ({ tools, skills }), instructions: async (names) => names.map((name) => ({ name, body: name })) };
 }
+
+const DEMO_TEAM = [
+  [
+    'video-chief',
+    'Chefe da produção: planeja o vídeo e distribui as tarefas.',
+    'opus',
+    'Você coordena a equipe de vídeo. Receba o objetivo do pedido, divida em pesquisa, roteiro, animação e revisão, e entregue um plano final claro e objetivo.',
+  ],
+  [
+    'video-researcher',
+    'Pesquisa o que vídeos parecidos fazem bem.',
+    'sonnet',
+    'Analise referências, ganchos dos primeiros 3 segundos e padrões de retenção. Traga recomendações curtas e práticas para o roteirista.',
+  ],
+  [
+    'video-writer',
+    'Escreve o roteiro cena a cena.',
+    'sonnet',
+    'Escreva roteiros diretos e visuais, cena por cena, com gancho forte na abertura, ritmo ágil e chamada final clara.',
+  ],
+  [
+    'video-animator',
+    'Anima e renderiza cada cena.',
+    'opus',
+    'Transforme o roteiro em direção visual e movimento: enquadramento, transições, tempo de cada cena e consistência de estilo.',
+  ],
+  [
+    'video-critic',
+    'Confere os quadros e aprova ou reprova.',
+    'haiku',
+    'Revise o resultado final buscando problemas de clareza, ritmo, cortes abruptos e legibilidade. Liste melhorias em ordem de prioridade.',
+  ],
+];
+
+export const demoDefinitions = () => DEMO_TEAM.map(([name, description, model, body]) => ({ name, description, model, body }));

@@ -1,5 +1,6 @@
 // The agent terminal: one agent's tasks and steps as they happen, and a line to send it more work.
 import { h, icon } from './dom.js';
+import { formatError } from './errors.js';
 import { t, absoluteTime } from './i18n.js';
 
 const POLL_MS = 1500;
@@ -44,7 +45,7 @@ export function createAgentTerminal({ element, scrim, api }) {
     if (!run) return [];
     const extra = [];
     if (run.status === 'running' && !lines.length) extra.push({ kind: 'prompt', text: run.prompt }, { kind: 'text', text: t('termStarting') });
-    if (run.status === 'failed') extra.push({ kind: 'error', text: run.error });
+    if (run.status === 'failed') extra.push({ kind: 'error', text: formatError(run) });
     if (run.status === 'done' && !lines.some((entry) => entry.kind === 'text')) extra.push({ kind: 'text', text: run.result });
     return extra;
   }
@@ -85,7 +86,7 @@ export function createAgentTerminal({ element, scrim, api }) {
       draw();
     } catch (error) {
       if (id !== openId) return;
-      fail(error.message);
+      fail(formatError(error));
     }
     timer = setTimeout(poll, POLL_MS);
   }
@@ -101,7 +102,7 @@ export function createAgentTerminal({ element, scrim, api }) {
       const id = `s:${run.sessionId}`;
       if (id !== openId) show(id);
     } catch (error) {
-      fail(error.message);
+      fail(formatError(error));
       parts.send.disabled = false;
     }
   }
@@ -145,7 +146,7 @@ export function createAgentTerminal({ element, scrim, api }) {
       tasks: h('section', { class: 'term-tasks', hidden: true }),
       log: h('div', { class: 'term-log', role: 'log', 'aria-live': 'polite' }),
       error: h('p', { class: 'bad' }),
-      stop: h('button', { type: 'button', class: 'btn danger', hidden: true, onClick: () => api.stop(data.run.id).catch((error) => fail(error.message)) }, icon('stop'), t('stop')),
+      stop: h('button', { type: 'button', class: 'btn danger', hidden: true, onClick: () => api.stop(data.run.id).catch((error) => fail(formatError(error))) }, icon('stop'), t('stop')),
       send: null,
       input: null,
     };

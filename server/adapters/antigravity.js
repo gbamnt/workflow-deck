@@ -130,7 +130,7 @@ export function createAntigravityAdapter({ configDir = join(homedir(), '.gemini'
 
 /** Merges extra read-only workflow sources (like Antigravity automations) into the primary scheduler adapter. */
 export function combineAdapters(primary, extras = []) {
-  const readonlyError = () => { throw new HttpError(403, 'Antigravity automations are managed inside Antigravity'); };
+  const readonlyError = () => { throw new HttpError(403, 'Antigravity automations are managed inside Antigravity', 'antigravity_read_only'); };
   const isExtra = (id) => String(id ?? '').startsWith('antigravity:');
   return {
     id: primary.id,

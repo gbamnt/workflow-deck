@@ -2,13 +2,14 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { HttpError, NotFoundError } from './errors.js';
+import { errorBody, ForbiddenError, HttpError, NotFoundError } from './errors.js';
 import { validateAction, validateSpec, ValidationError } from './schedule.js';
 import { mergeNested, scheduledProject } from './agents/projects.js';
 import { workflowFolder } from './terminal.js';
 import { createOriginResolver } from './origin.js';
+import { listFolders } from './folders.js';
 
-const MAX_BODY_BYTES = 16 * 1024;
+const MAX_BODY_BYTES = 64 * 1024;
 const HEARTBEAT_MS = 25_000;
 const AGENTS_POLL_MS = 1500;
 const BOARD_ORIGINS = new Set(['ai', 'script']);
@@ -54,7 +55,7 @@ function readJsonBody(req) {
     req.on('data', (chunk) => {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        reject(new HttpError(413, 'Request body too large'));
+        reject(new HttpError(413, 'Request body too large', 'body_too_large'));
         req.destroy();
         return;
       }
@@ -65,14 +66,14 @@ function readJsonBody(req) {
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch {
-        reject(new HttpError(400, 'Body must be valid JSON'));
+        reject(new HttpError(400, 'Body must be valid JSON', 'invalid_json'));
       }
     });
     req.on('error', reject);
   });
 }
 
-export function createApp({ adapter, agents = null, runner = null, origins = createOriginResolver(), publicDir, version = '0.0.0', pollMs = 3000, catalog = null, terminal = null, flows = null, backup = () => {}, usage = null, usageMs = 15_000, token = randomBytes(24).toString('hex') }) {
+export function createApp({ adapter, agents = null, runner = null, origins = createOriginResolver(), publicDir, version = '0.0.0', pollMs = 3000, catalog = null, terminal = null, flows = null, chat = null, backup = () => {}, usage = null, usageMs = 15_000, team = null, token = randomBytes(24).toString('hex') }) {
   let state = { workflows: [], error: null, loaded: false };
   let serialized = '';
   let refreshing = null;
@@ -84,10 +85,13 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
   const clients = new Set();
 
   const runsSnapshot = () => ({ available: Boolean(runner?.available), runs: runner?.list() ?? [] });
-  const runsFrame = () => `event: runs\ndata: ${JSON.stringify(runsSnapshot())}\n\n`;
+  const publicRunsSnapshot = () => ({ available: Boolean(runner?.available), runs: (runner?.list() ?? []).filter((run) => !run.chat) });
+  const runsFrame = () => `event: runs\ndata: ${JSON.stringify(publicRunsSnapshot())}\n\n`;
   runner?.subscribe(() => { for (const client of clients) client.write(runsFrame()); });
 
   const flowsFrame = () => `event: flows\ndata: ${JSON.stringify(flows.snapshot())}\n\n`;
+  // Conversation content always requires the session token; SSE only nudges open tabs to refresh.
+  const chatsFrame = () => `event: chats\ndata: ${JSON.stringify({ updatedAt: new Date().toISOString() })}\n\n`;
 
   /** The person's own workflows also appear on the board, grouped with the agents of the same project. */
   function placeOnBoard(workflows) {
@@ -131,7 +135,16 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
     return refreshing;
   }
 
-  const agentsSnapshot = () => ({ demo: Boolean(agents?.demo), ...agentsState });
+  const agentsSnapshot = () => {
+    const list = (agentsState.agents ?? []).map((agent) => {
+      const rawId = String(agent.id ?? '').replace(/^[scg]:/, '');
+      if (chat?.isChatSession?.(rawId)) {
+        return { ...agent, title: 'Chat', task: '' };
+      }
+      return agent;
+    });
+    return { demo: Boolean(agents?.demo), ...agentsState, agents: list };
+  };
   const agentsFrame = () => `event: agents\ndata: ${JSON.stringify(agentsSnapshot())}\n\n`;
 
   function refreshAgents() {
@@ -186,37 +199,32 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
     }
   }
 
-  function assertSameOrigin(req) {
-    const origin = req.headers.origin;
-    if (!origin) return;
-    let originHost;
-    try {
-      originHost = new URL(origin).host;
-    } catch {
-      throw new HttpError(403, 'Bad origin');
-    }
-    if (originHost !== req.headers.host) throw new HttpError(403, 'Cross-origin request blocked');
+  /*
+   * Changes are accepted only from the dashboard's own page. A browser fills in Origin and Sec-Fetch-Site itself and a
+   * web page cannot forge them. Reads without either header stay open, so a second launch can find the running deck.
+   */
+  function assertOwnPage(req) {
+    const { origin } = req.headers;
+    const site = req.headers['sec-fetch-site'];
+    const reading = req.method === 'GET' || req.method === 'HEAD';
+    const foreignOrigin = origin ? origin !== `http://${req.headers.host}` : !reading;
+    const foreignSite = Boolean(site) && site !== 'same-origin' && site !== 'none';
+    if (foreignOrigin || foreignSite) throw new HttpError(403, 'Cross-origin request blocked', 'cross_origin_blocked');
   }
 
   function assertToken(req) {
     const supplied = Buffer.from(String(req.headers['x-wd-token'] ?? ''));
     const expected = Buffer.from(token);
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
-      throw new HttpError(403, 'Missing or invalid session token');
+      throw new HttpError(403, 'Missing or invalid session token', 'invalid_token');
     }
   }
 
   async function mutate(req, res, action) {
-    assertSameOrigin(req);
     assertToken(req);
     await action();
     await refresh();
     sendJson(res, 200, { ok: true, snapshot: snapshot() });
-  }
-
-  function assertChange(req) {
-    assertSameOrigin(req);
-    assertToken(req);
   }
 
   /** The folder is always worked out here, from what the server already knows about the id. */
@@ -224,14 +232,14 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
     if (target === 'workflow') {
       if (!state.loaded) await refresh();
       const workflow = state.workflows.find((item) => item.id === id);
-      if (!workflow) throw new NotFoundError('Workflow not found');
+      if (!workflow) throw new NotFoundError('Workflow not found', 'workflow_not_found');
       return terminal.open(workflowFolder(workflow));
     }
     await refreshAgents();
     const agent = agentsState.agents.find((item) => item.id === id);
-    if (!agent) throw new NotFoundError('Agent not found');
+    if (!agent) throw new NotFoundError('Agent not found', 'agent_not_found');
     if (!resume) return terminal.open(agent.projectDir || agent.cwd);
-    if (agent.kind !== 'session' || agent.provider !== 'claude') throw new NotFoundError('Only Claude sessions can be continued');
+    if (agent.kind !== 'session' || agent.provider !== 'claude') throw new NotFoundError('Only Claude sessions can be continued', 'only_claude_resume');
     return terminal.open(agent.cwd, { resume: agent.id.replace(/^s:/, ''), fork: !['done', 'idle'].includes(agent.activity) });
   }
 
@@ -242,7 +250,7 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
     if (!agentsState.agents.some((item) => item.id === id)) await refreshAgents();
     const log = await agents.log?.(id, known);
     const run = runOf(id.replace(/^s:/, ''));
-    if (!log && !run) throw new NotFoundError('Agent not found');
+    if (!log && !run) throw new NotFoundError('Agent not found', 'agent_not_found');
     return { ...(log ?? { version: '', lines: [], tasks: [] }), run };
   }
 
@@ -252,8 +260,8 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
     const sessionId = id.replace(/^s:/, '');
     const agent = agentsState.agents.find((item) => item.id === id);
     const mine = runOf(sessionId);
-    if (!agent && !mine) throw new NotFoundError('Agent not found');
-    if (agent && (agent.kind !== 'session' || agent.provider !== 'claude')) throw new ValidationError('Only Claude sessions take commands');
+    if (!agent && !mine) throw new NotFoundError('Agent not found', 'agent_not_found');
+    if (agent && (agent.kind !== 'session' || agent.provider !== 'claude')) throw new ValidationError('Only Claude sessions take commands', 'only_claude_commands');
     return runner.start({
       agent: mine?.agent ?? 'assistant',
       folder: mine?.folder ?? agent.cwd,
@@ -266,6 +274,7 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
   async function handleApi(req, res, url) {
     const parts = url.pathname.split('/').filter(Boolean).slice(1).map(decodeURIComponent);
     const [resource, id, sub, subId] = parts;
+    assertOwnPage(req);
 
     if (req.method === 'GET' && resource === 'session' && parts.length === 1) {
       return sendJson(res, 200, { token, version, source: snapshot().source });
@@ -285,8 +294,18 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
       return sendJson(res, 200, await catalog.list(url.searchParams.get('folder') ?? ''));
     }
 
+    if (req.method === 'GET' && resource === 'folders' && parts.length === 1) {
+      assertToken(req);
+      const remote = req.socket?.remoteAddress ?? '';
+      if (remote !== '127.0.0.1' && remote !== '::ffff:127.0.0.1') {
+        throw new ForbiddenError('Folder browsing is only allowed from 127.0.0.1', 'folder_local_only');
+      }
+      const data = await listFolders(url.searchParams.get('path') ?? '', { demo: Boolean(adapter?.demo) });
+      return sendJson(res, 200, data);
+    }
+
     if (req.method === 'POST' && resource === 'terminal' && terminal && parts.length === 1) {
-      assertChange(req);
+      assertToken(req);
       await openTerminal(await readJsonBody(req) ?? {});
       return sendJson(res, 200, { ok: true, demo: Boolean(terminal.demo) });
     }
@@ -294,11 +313,11 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
     if (resource === 'agents' && agents) {
       if (req.method === 'GET' && sub === 'log' && parts.length === 3) {
         // A conversation is more private than the board, so reading one needs the page's token.
-        assertChange(req);
+        assertToken(req);
         return sendJson(res, 200, await agentLog(id, url.searchParams.get('v') ?? ''));
       }
       if (req.method === 'POST' && sub === 'command' && parts.length === 3 && runner) {
-        assertChange(req);
+        assertToken(req);
         const run = await commandAgent(id, await readJsonBody(req) ?? {});
         return sendJson(res, 200, { ok: true, run });
       }
@@ -306,7 +325,7 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
         return sendJson(res, 200, { definition: await agents.definition(sub, url.searchParams.get('folder') ?? '') });
       }
       if (req.method === 'PUT' && parts.length === 4 && id === 'definitions' && subId === 'setup') {
-        assertChange(req);
+        assertToken(req);
         const { folder = '', tools, skills } = await readJsonBody(req) ?? {};
         await agents.setSetup(sub, String(folder), { tools, skills });
         await refreshAgents();
@@ -317,7 +336,6 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
         return sendJson(res, 200, agentsSnapshot());
       }
       if (req.method === 'PUT' && parts.length === 4 && id === 'definitions' && subId === 'model') {
-        assertSameOrigin(req);
         assertToken(req);
         await agents.setModel(sub, (await readJsonBody(req))?.model);
         await refreshAgents();
@@ -325,50 +343,139 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
       }
     }
 
+    if (resource === 'team' && team) {
+      if (req.method === 'GET' && parts.length === 1) {
+        // The project folders come from recent sessions, so read those first.
+        await refreshAgents();
+        return sendJson(res, 200, await team.snapshot());
+      }
+      if (req.method === 'GET' && id === 'members' && parts.length === 3) {
+        assertToken(req);
+        return sendJson(res, 200, { member: await team.getMember(sub) });
+      }
+      if (req.method === 'PUT' && id === 'boss' && parts.length === 2) {
+        assertToken(req);
+        const { name, boss } = await readJsonBody(req) ?? {};
+        await team.setBoss(name, boss);
+        return sendJson(res, 200, await team.snapshot());
+      }
+      if (req.method === 'PUT' && id === 'teams' && parts.length === 4 && subId === 'chief') {
+        assertToken(req);
+        const { chief } = await readJsonBody(req) ?? {};
+        return sendJson(res, 200, await team.setChief(sub, chief));
+      }
+      if (req.method === 'POST' && id === 'teams' && parts.length === 2) {
+        assertToken(req);
+        return sendJson(res, 200, await team.createTeam(await readJsonBody(req) ?? {}));
+      }
+      if (req.method === 'POST' && id === 'members' && parts.length === 2) {
+        assertToken(req);
+        return sendJson(res, 200, await team.addMember(await readJsonBody(req) ?? {}));
+      }
+      if (req.method === 'PUT' && id === 'members' && parts.length === 3) {
+        assertToken(req);
+        return sendJson(res, 200, await team.editMember(sub, await readJsonBody(req) ?? {}));
+      }
+      if (req.method === 'DELETE' && id === 'members' && parts.length === 3) {
+        assertToken(req);
+        return sendJson(res, 200, await team.removeMember(sub));
+      }
+      if (req.method === 'DELETE' && id === 'teams' && parts.length === 3) {
+        assertToken(req);
+        return sendJson(res, 200, await team.removeTeam(sub));
+      }
+      if (req.method === 'POST' && id === 'undo' && parts.length === 2) {
+        assertToken(req);
+        return sendJson(res, 200, await team.undo());
+      }
+    }
+
     if (resource === 'flows' && flows) {
       if (req.method === 'GET' && parts.length === 1) return sendJson(res, 200, flows.snapshot());
       if (req.method === 'GET' && id === 'runs' && parts.length === 3) {
         // Answers can hold anything the agents read, so a whole run needs the page's token.
-        assertChange(req);
+        assertToken(req);
         return sendJson(res, 200, { run: flows.getRun(sub) });
       }
       if (req.method === 'POST' && parts.length === 1) {
-        assertChange(req);
+        assertToken(req);
         return sendJson(res, 200, { ok: true, flow: flows.create(await readJsonBody(req)) });
       }
       if (req.method === 'PUT' && parts.length === 2) {
-        assertChange(req);
+        assertToken(req);
         return sendJson(res, 200, { ok: true, flow: flows.update(id, await readJsonBody(req)) });
       }
       if (req.method === 'DELETE' && parts.length === 2) {
-        assertChange(req);
+        assertToken(req);
         flows.remove(id);
         return sendJson(res, 200, { ok: true });
       }
       if (req.method === 'POST' && parts.length === 3 && sub === 'run') {
-        assertChange(req);
+        assertToken(req);
         return sendJson(res, 200, { ok: true, run: await flows.run(id) });
       }
       if (req.method === 'POST' && parts.length === 3 && sub === 'stop') {
-        assertChange(req);
+        assertToken(req);
         flows.stop(id);
         return sendJson(res, 200, { ok: true });
       }
     }
 
+    if (resource === 'chat' && chat) {
+      assertToken(req);
+      if (req.method === 'GET' && parts.length === 1) {
+        return sendJson(res, 200, chat.list());
+      }
+      if (req.method === 'POST' && parts.length === 1) {
+        return sendJson(res, 200, { ok: true, conversation: chat.create(await readJsonBody(req) ?? {}) });
+      }
+      if (req.method === 'GET' && parts.length === 2) {
+        return sendJson(res, 200, { conversation: chat.get(id) });
+      }
+      if (req.method === 'PUT' && parts.length === 2) {
+        const conversation = chat.update(id, await readJsonBody(req) ?? {});
+        return sendJson(res, 200, { ok: true, conversation });
+      }
+      if (req.method === 'DELETE' && parts.length === 2) {
+        chat.remove(id);
+        return sendJson(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && parts.length === 3 && sub === 'messages') {
+        const result = await chat.send(id, await readJsonBody(req) ?? {});
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+      if (req.method === 'POST' && parts.length === 3 && sub === 'stop') {
+        const conversation = chat.stop(id);
+        return sendJson(res, 200, { ok: true, conversation });
+      }
+      if (req.method === 'POST' && parts.length === 5 && sub === 'turns' && parts[4] === 'undo') {
+        const body = await readJsonBody(req) ?? {};
+        const result = chat.undo(id, subId, { force: Boolean(body.force) });
+        if (!result.ok) {
+          return sendJson(res, 409, {
+            error: 'Some files were changed again after this reply',
+            code: 'chat_undo_conflict',
+            conflicts: result.conflicts,
+          });
+        }
+        return sendJson(res, 200, result);
+      }
+    }
+
     if (resource === 'runs' && runner) {
-      if (req.method === 'GET' && parts.length === 1) return sendJson(res, 200, runsSnapshot());
+      if (req.method === 'GET' && parts.length === 1) {
+        assertToken(req);
+        return sendJson(res, 200, runsSnapshot());
+      }
       if (req.method === 'GET' && id === 'options' && parts.length === 2) {
         return sendJson(res, 200, await runner.options(url.searchParams.get('folder') ?? ''));
       }
       if (req.method === 'POST' && parts.length === 1) {
-        assertSameOrigin(req);
         assertToken(req);
         const run = await runner.start(await readJsonBody(req) ?? {});
         return sendJson(res, 200, { ok: true, run });
       }
       if (req.method === 'DELETE' && parts.length === 2) {
-        assertSameOrigin(req);
         assertToken(req);
         runner.stop(id);
         return sendJson(res, 200, { ok: true });
@@ -412,7 +519,7 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
 
       if (req.method === 'PUT' && sub === 'origin' && parts.length === 3) {
         return mutate(req, res, async () => {
-          if (!state.workflows.some((workflow) => workflow.id === id)) throw new NotFoundError('Workflow not found');
+          if (!state.workflows.some((workflow) => workflow.id === id)) throw new NotFoundError('Workflow not found', 'workflow_not_found');
           origins.set(id, (await readJsonBody(req))?.type ?? null);
         });
       }
@@ -423,7 +530,7 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
           // With no page open nothing polls, and the backup must hold what the task runs right now.
           await refresh();
           const workflow = state.workflows.find((item) => item.id === id);
-          if (!workflow) throw new NotFoundError('Workflow not found');
+          if (!workflow) throw new NotFoundError('Workflow not found', 'workflow_not_found');
           await backup(workflow);
           await adapter.setAction(id, Number(subId), action);
         });
@@ -443,7 +550,7 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
       }
     }
 
-    throw new NotFoundError('Unknown API route');
+    throw new NotFoundError('Unknown API route', 'unknown_route');
   }
 
   async function serveStatic(res, pathname) {
@@ -468,20 +575,20 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
 
   const server = http.createServer(async (req, res) => {
     try {
-      if (!LOCAL_HOSTNAMES.has(hostnameOf(req.headers.host))) throw new HttpError(421, 'Unexpected Host header');
+      if (!LOCAL_HOSTNAMES.has(hostnameOf(req.headers.host))) throw new HttpError(421, 'Unexpected Host header', 'unexpected_host');
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname.startsWith('/api/')) {
         await handleApi(req, res, url);
       } else if (req.method === 'GET' || req.method === 'HEAD') {
         await serveStatic(res, url.pathname);
       } else {
-        throw new HttpError(405, 'Method not allowed');
+        throw new HttpError(405, 'Method not allowed', 'method_not_allowed');
       }
     } catch (error) {
       if (res.headersSent) return;
-      if (error instanceof HttpError) return sendJson(res, error.status, { error: error.message });
-      if (error instanceof ValidationError) return sendJson(res, 400, { error: error.message });
-      return sendJson(res, 500, { error: error instanceof Error ? error.message : 'Internal error' });
+      if (error instanceof HttpError) return sendJson(res, error.status, errorBody(error));
+      if (error instanceof ValidationError) return sendJson(res, 400, errorBody(error));
+      return sendJson(res, 500, { error: error instanceof Error ? error.message : 'Internal error', code: 'internal_error' });
     }
     return undefined;
   });
@@ -491,6 +598,7 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
     token,
     refresh,
     broadcastFlows() { if (flows) for (const client of clients) client.write(flowsFrame()); },
+    broadcastChats() { if (chat) for (const client of clients) client.write(chatsFrame()); },
     close() {
       if (poller) clearInterval(poller);
       if (agentsPoller) clearInterval(agentsPoller);

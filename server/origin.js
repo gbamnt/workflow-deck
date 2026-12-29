@@ -120,7 +120,7 @@ export function createOriginResolver({ file = null, files = realFiles, now = Dat
       return chosen ? { ...detected, type: chosen, manual: true } : { ...detected, manual: false };
     },
     set(id, type) {
-      if (type !== null && !ORIGIN_TYPES.includes(type)) throw new ValidationError(`Unknown origin: ${type}`);
+      if (type !== null && !ORIGIN_TYPES.includes(type)) throw new ValidationError(`Unknown origin: ${type}`, 'origin_unknown');
       const { [id]: _previous, ...rest } = overrides;
       overrides = type === null ? rest : { ...rest, [id]: type };
       if (!file) return;

@@ -73,7 +73,7 @@ test('the terminal endpoints need the token and continue the chosen session', as
   const app = createApp({ adapter: createDemoAdapter({ tickMs: 0 }), agents, runner, publicDir: PUBLIC_DIR, token: 'test-token' });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${app.server.address().port}/api/agents`;
-  const call = (path, method = 'GET', body, token = 'test-token') => fetch(`${base}/${path}`, { method, headers: { 'x-wd-token': token }, body: body && JSON.stringify(body) });
+  const call = (path, method = 'GET', body, token = 'test-token') => fetch(`${base}/${path}`, { method, headers: { 'x-wd-token': token, origin: new URL(base).origin }, body: body && JSON.stringify(body) });
   try {
     assert.equal((await call(`s:${SESSION}/log`, 'GET', undefined, 'wrong')).status, 403);
     assert.equal((await call(`s:${SESSION}/command`, 'POST', { prompt: 'x' }, 'wrong')).status, 403);

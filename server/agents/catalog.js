@@ -88,6 +88,7 @@ export function createCatalog({
   config = join(homedir(), '.claude.json'),
   geminiConfig = null,
   antigravityRoot = null,
+  codexHome = null,
   now = Date.now,
 } = {}) {
   const cache = new Map();
@@ -115,6 +116,7 @@ export function createCatalog({
     const plugins = Object.entries(installed?.plugins ?? {}).filter(([key]) => enabled[key] !== false);
     const groups = await Promise.all([
       ...(await antigravitySkillGroups(folder)),
+      ...(codexHome ? [skillsIn(join(codexHome, 'skills'))] : []),
       ...plugins.map(([key, versions]) => skillsIn(join(versions.at(-1)?.installPath ?? '', 'skills'), `${key.split('@')[0]}:`)),
       skillsIn(join(home, 'skills')),
       // The nearest project wins, so it goes last.

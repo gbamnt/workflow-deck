@@ -36,7 +36,7 @@ export function createFlowStore({ dir = null } = {}) {
 
   const find = (id) => {
     const flow = flows.find((item) => item.id === id);
-    if (!flow) throw new NotFoundError('Workflow not found');
+    if (!flow) throw new NotFoundError('Workflow not found', 'workflow_not_found');
     return flow;
   };
 
