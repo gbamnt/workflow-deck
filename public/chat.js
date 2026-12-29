@@ -46,13 +46,13 @@ function dayGroupLabel(group) {
   return t('chatDayOlder');
 }
 
-export function createChat({ root, api, projects, chooseSkills, chooseAssistant, confirm, toast, onError }) {
+export function createChat({ onCreateTeam, root, api, projects, chooseSkills, chooseAssistant, confirm, toast, onError }) {
   let conversations = [];
   let active = null;
   let options = { folders: [], agents: [], teams: [], providers: [], teamBudgetUsd: 5 };
   let sending = false;
   let draftText = '';
-  let draft = { ...loadPrefs(), allowEdit: false };
+  let draft = { ...loadPrefs(), allowEdit: true };
   let textareaRef = null;
   let scrollRef = null;
   let stickToBottom = true;
@@ -229,7 +229,7 @@ export function createChat({ root, api, projects, chooseSkills, chooseAssistant,
   async function startNewChat() {
     drawerOpen = false;
     stickToBottom = true;
-    draft = { ...loadPrefs(), allowEdit: false };
+    draft = { ...loadPrefs(), allowEdit: true };
     active = null;
     await loadOptions(draft.folder);
     render();
@@ -469,6 +469,13 @@ export function createChat({ root, api, projects, chooseSkills, chooseAssistant,
               : h('p', { class: 'chat-working muted' }, t('chatWorking')))
           : null,
         turn.answer ? renderMarkdown(turn.answer) : null,
+        turn.teamProposal ? h('div', { class: 'chat-changes' },
+          h('div', { class: 'chat-changes-head' },
+            h('strong', {}, t('chatTeamProposal', { n: turn.teamProposal.nodes.length })),
+            h('button', { type: 'button', class: 'btn sm primary', onClick: () => onCreateTeam(turn, active.projectId || '') }, t('chatCreateTeam'))),
+          h('ul', { class: 'chat-changes-list' }, turn.teamProposal.nodes.map((node) => h('li', {},
+            h('strong', {}, node.name),
+            h('span', { class: 'muted' }, [providerLabel(node.provider), node.model].filter(Boolean).join(' · ')))))) : null,
         turn.error ? h('p', { class: 'bad' }, formatError(turn)) : null,
         (turn.editErrorCode || turn.editError)
           ? h('p', { class: 'chat-edit-error', role: 'alert' }, formatError({ code: turn.editErrorCode, error: turn.editError }))
@@ -643,7 +650,7 @@ export function createChat({ root, api, projects, chooseSkills, chooseAssistant,
     drawerOpen = false;
     stickToBottom = true;
     active = null;
-    draft = { ...loadPrefs(), team: teamId, allowEdit: false };
+    draft = { ...loadPrefs(), team: teamId, allowEdit: true };
     savePrefs(draft);
     await loadOptions(draft.folder);
     render();
@@ -653,7 +660,7 @@ export function createChat({ root, api, projects, chooseSkills, chooseAssistant,
   /** The person switched project: leave the open chat and show that project's list. */
   async function reset() {
     active = null;
-    draft = { ...loadPrefs(), allowEdit: false };
+    draft = { ...loadPrefs(), allowEdit: true };
     await refresh();
   }
 

@@ -9,6 +9,7 @@ import { ValidationError } from '../schedule.js';
 import { applyFileEditBlocks, buildFileEditPrompt, createEditToken, summarizeFileEditBlocks } from './file-blocks.js';
 import { assertEditableFolder } from './paths.js';
 import { startOrchestratedTeam } from './team-orchestrator.js';
+import { buildTeamPrompt, parseTeamProposal } from './team-proposal.js';
 import { finalizeTurnChanges, undoTurn } from './undo.js';
 
 const VALID_PROVIDERS = new Set(['claude', 'codex', 'gemini', 'open']);
@@ -67,6 +68,7 @@ export function createChatService({
   undoRoot = join(homedir(), '.workflow-deck', 'undo'),
   onChange = () => {},
   pathOptions = {},
+  teamCatalog = null,
 } = {}) {
   // Active direct turns indexed by runId -> { conversationId, turnId, undoDir, editToken, folder }
   const activeRuns = new Map();
@@ -200,6 +202,13 @@ export function createChatService({
         changes = finalizeTurnChanges(meta.undoDir);
       }
 
+      let teamProposal = null;
+      if (meta.teamToken) {
+        const parsed = parseTeamProposal(displayAnswer, meta.teamToken, meta.catalog);
+        displayAnswer = parsed.text;
+        teamProposal = parsed.team;
+      }
+
       const nextSessionId = run.status === 'done'
         ? (conv.provider === 'claude'
             ? (run.sessionId || conv.providerSessionId)
@@ -216,6 +225,7 @@ export function createChatService({
               workingMember: '',
               endedAt: run.endedAt || new Date().toISOString(),
               answer: displayAnswer,
+              ...(teamProposal ? { teamProposal } : {}),
               error: run.error || '',
               errorCode: run.errorCode ?? null,
               errorVars: run.errorVars ? { ...run.errorVars } : null,
@@ -509,6 +519,17 @@ export function createChatService({
         startRequest.prompt = effectivePrompt;
       }
 
+      // Any engine can propose a team; it is told what exists so it does not have to read outside the folder.
+      let teamToken = '';
+      let catalog = null;
+      if (teamCatalog && !resolvedTeam) {
+        catalog = await teamCatalog(merged.folder).catch(() => null);
+        if (catalog) {
+          teamToken = createEditToken();
+          startRequest.prompt = `${startRequest.prompt}\n\n${buildTeamPrompt(teamToken, catalog)}`;
+          internal.blocks = true;
+        }
+      }
       const run = await runner.start(startRequest, { internal });
       const now = new Date().toISOString();
       const turn = {
@@ -546,7 +567,7 @@ export function createChatService({
         updatedAt: now,
         turns: [...merged.turns, turn],
       };
-      activeRuns.set(run.id, { conversationId: updated.id, turnId, undoDir, editToken, folder: merged.folder });
+      activeRuns.set(run.id, { conversationId: updated.id, turnId, undoDir, editToken, folder: merged.folder, teamToken, catalog });
       const saved = store.save(updated);
       onChange();
       return { conversation: saved, turn };

@@ -326,6 +326,23 @@ const projects = createProjects({
   },
 });
 const chat = createChat({
+  async onCreateTeam(turn, projectId) {
+    const body = { ...turn.teamProposal, folder: turn.folder, projectId, allowCommands: true };
+    try {
+      let created;
+      try {
+        created = await request('POST', '/api/network', { ...body, allowEdit: true });
+      } catch (error) {
+        if (error.code !== 'chat_edit_folder_refused') throw error;
+        created = await request('POST', '/api/network', { ...body, allowEdit: false });
+      }
+      projects.select(projectId);
+      networkView.show(created.network.id);
+      location.hash = '#network';
+    } catch (error) {
+      report(error);
+    }
+  },
   root: $('#chat-root'),
   projects,
   chooseSkills,

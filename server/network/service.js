@@ -38,7 +38,7 @@ function cleanNodes(nodes, previous = []) {
     return {
       name, provider, agent, skills,
       model: String(node.model ?? ''),
-      role: String(node.role ?? '').trim().slice(0, 400),
+      role: String(node.role ?? '').trim().slice(0, 1500),
       sessionId: before?.sessionId ?? '',
       status: 'idle',
     };

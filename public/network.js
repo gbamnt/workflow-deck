@@ -278,7 +278,7 @@ export function createNetworkView({ root, api, projects, confirm, onError, onEdi
     const provider = h('select', { 'aria-label': t('provider') }, usable.map((item) => option(item.id, ENGINE_NAMES[item.id] ?? item.label, node.provider)));
     const model = h('select', { 'aria-label': t('model') });
     const agent = h('select', { 'aria-label': t('netAgentFile') }, options.agents.map((item) => option(item.name, item.name, node.agent)));
-    const role = h('input', { type: 'text', value: node.role, maxlength: 400, placeholder: t('netRoleHint'), 'aria-label': t('netRole') });
+    const role = h('input', { type: 'text', value: node.role, maxlength: 1500, placeholder: t('netRoleHint'), 'aria-label': t('netRole') });
     const fillModels = () => {
       const found = usable.find((item) => item.id === provider.value)?.models ?? [];
       model.replaceChildren(option('', t('agentDefault'), node.model), ...found.map((id) => option(id, id, node.model)));

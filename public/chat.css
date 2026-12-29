@@ -688,3 +688,7 @@
 /* Send stays beside the pickers; only the pickers wrap. */
 .chat-toolbar { flex-wrap: nowrap; align-items: flex-end; }
 .chat-toolbar-controls { flex: 1 1 0; }
+
+.md-table { overflow-x: auto; }
+.md-table table { border-collapse: collapse; }
+.md-table th, .md-table td { border: 1px solid var(--border-strong); padding: 6px 10px; text-align: left; vertical-align: top; }

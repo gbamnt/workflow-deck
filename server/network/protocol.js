@@ -21,7 +21,7 @@ const commandHelp = (token) => [
 
 export function buildNodePrompt({ node, nodes, from, text, token, asked = '', commands = false }) {
   const others = nodes.filter((item) => item.name !== node.name);
-  const roster = others.map((item) => `- ${item.name}: ${item.role || item.agent || 'assistant'}`);
+  const roster = others.map((item) => `- ${item.name}: ${(item.role || item.agent || 'assistant').slice(0, 200)}`);
   return [
     `You are "${node.name}", one agent in a team that works together through messages.`,
     ...(node.role ? [`Your job: ${node.role}`] : []),

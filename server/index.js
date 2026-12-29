@@ -199,6 +199,7 @@ async function main() {
     runner,
     team,
     projects,
+    teamCatalog: (folder) => runner.options(folder),
     undoRoot: join(homedir(), '.workflow-deck', 'undo'),
     onChange: () => broadcastChats(),
   });

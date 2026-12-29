@@ -114,6 +114,22 @@ export function renderMarkdown(source, create = h, depth = 0) {
       continue;
     }
 
+    // Table: a header row followed by a row of dashes
+    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|[\s:|-]*-[\s:|-]*\|\s*$/.test(lines[i + 1] ?? '')) {
+      flushParagraph(para, blocks, create);
+      const cells = (row) => row.trim().slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll('\\|', '|'));
+      const toRow = (row, tag) => create('tr', {}, ...cells(row).map((cell) => create(tag, {}, ...renderInline(cell, create))));
+      const head = create('thead', {}, toRow(line, 'th'));
+      const rows = [];
+      i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+        rows.push(toRow(lines[i], 'td'));
+        i += 1;
+      }
+      blocks.push(create('div', { class: 'md-table' }, create('table', {}, head, create('tbody', {}, ...rows))));
+      continue;
+    }
+
     // Unordered list
     if (/^\s*[-*+]\s+/.test(line)) {
       flushParagraph(para, blocks, create);
