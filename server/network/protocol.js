@@ -12,11 +12,12 @@ const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u20
 
 const commandHelp = (token) => [
   '',
-  `You can ask to run a command on this computer (${process.platform === 'win32' ? 'Windows PowerShell' : 'sh'}, starting in the working folder). Write one block per command:`,
+  'You can run commands. Inside the working folder they run on their own, in a Linux bash shell (node, git, python3) that sees only that folder, with no internet and no Windows programs. Write one block per command:',
   `<<<WD-CMD ${token}>>>`,
   'the command',
   `<<<WD-END ${token}>>>`,
-  `At most ${MAX_COMMANDS_PER_REPLY}. The person reads each one and decides; the output comes back to you in a later turn, so never claim it ran before you see it.`,
+  `Only when something really needs the rest of the computer or the internet, use <<<WD-OUT ${token}>>> instead (${process.platform === 'win32' ? 'Windows PowerShell' : 'sh'}); the person is asked first.`,
+  `At most ${MAX_COMMANDS_PER_REPLY} of each. The output comes back to you in a later turn, so never claim it ran before you see it.`,
 ];
 
 export function buildNodePrompt({ node, nodes, from, text, token, asked = '', commands = false }) {
@@ -63,10 +64,10 @@ export function parseReply(reply, token, names) {
 }
 
 /** Takes the command blocks out of a reply. A command with hidden characters is dropped, never shown altered. */
-export function parseCommands(reply, token) {
+export function parseCommands(reply, token, tag = 'WD-CMD') {
   const commands = [];
   const mark = escape(token);
-  const pattern = new RegExp(`<<<WD-CMD ${mark}>>>[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n?<<<WD-END ${mark}>>>`, 'g');
+  const pattern = new RegExp(`<<<${tag} ${mark}>>>[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n?<<<WD-END ${mark}>>>`, 'g');
   const rest = String(reply ?? '').replace(pattern, (_all, body) => {
     const command = body.replace(/\r\n/g, '\n').trim();
     const ok = command && command.length <= MAX_COMMAND_CHARS && !HIDDEN.test(command);

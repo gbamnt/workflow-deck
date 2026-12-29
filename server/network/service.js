@@ -11,6 +11,7 @@ import { finalizeTurnChanges, undoTurn } from '../chat/undo.js';
 import { ConflictError, NotFoundError } from '../errors.js';
 import { ValidationError } from '../schedule.js';
 import { runCommand } from './commands.js';
+import { backupFolder, restoreFolder, runSandboxed } from './sandbox.js';
 import { buildNodePrompt, MAX_MESSAGE_CHARS, parseCommands, parseReply } from './protocol.js';
 
 export const PERSON = 'user';
@@ -49,7 +50,7 @@ function cleanNodes(nodes, previous = []) {
   return clean;
 }
 
-function cleanFields({ title, folder, limit, allowEdit, allowCommands }, current = {}, projects = null, pathOptions = {}) {
+function cleanFields({ title, folder, limit, allowEdit, allowCommands, forgetAllowed }, current = {}, projects = null, pathOptions = {}) {
   const projectId = current.projectId ?? '';
   const wanted = String(folder ?? current.folder ?? '').trim();
   const nextFolder = projectId ? projects.folderFor(projectId, wanted) : wanted;
@@ -61,6 +62,8 @@ function cleanFields({ title, folder, limit, allowEdit, allowCommands }, current
     projectId,
     allowEdit: edits,
     allowCommands: Boolean(allowCommands ?? current.allowCommands),
+    // Commands the person said may always run outside. They belong to the folder they were allowed in.
+    allowed: forgetAllowed || nextFolder !== current.folder ? [] : (current.allowed ?? []),
     title: String(title ?? current.title ?? '').trim().slice(0, 60),
     folder: nextFolder,
     limit: Number.isInteger(turns) ? Math.min(MAX_LIMIT, Math.max(1, turns)) : DEFAULT_LIMIT,
@@ -69,7 +72,7 @@ function cleanFields({ title, folder, limit, allowEdit, allowCommands }, current
 
 export function createNetworkService({
   store, runner, projects = null, onChange = () => {}, retryMs = RETRY_MS,
-  undoRoot = join(homedir(), '.workflow-deck', 'undo'), pathOptions = {}, execute = runCommand,
+  undoRoot = join(homedir(), '.workflow-deck', 'undo'), pathOptions = {}, execute = runCommand, executeInside = runSandboxed,
 }) {
   /* Live runs: runId -> { id, node, messageId, token }. `busy` also covers a run that is still starting. */
   const running = new Map();
@@ -250,12 +253,15 @@ export function createNetworkService({
         continue;
       }
       const { reply, extra } = writeFiles(meta, run, runId);
+      const toRun = [];
       edit(meta.id, (network) => {
         const node = network.nodes.find((item) => item.name === meta.node);
         if (!node) return network;
         const others = network.nodes.map((item) => item.name).filter((name) => name !== meta.node);
-        const found = network.allowCommands ? parseCommands(reply, meta.token) : { rest: reply, commands: [] };
-        const { answer, messages, unknown } = parseReply(found.rest, meta.token, others);
+        const none = { rest: reply, commands: [] };
+        const inside = network.allowCommands ? parseCommands(reply, meta.token) : none;
+        const outside = network.allowCommands ? parseCommands(inside.rest, meta.token, 'WD-OUT') : none;
+        const { answer, messages, unknown } = parseReply(outside.rest, meta.token, others);
         const asker = meta.chain.at(-1) ?? '';
         const back = meta.chain.slice(0, -1);
         const sent = messages.map((item) => (item.to === asker
@@ -265,7 +271,11 @@ export function createNetworkService({
         // With nothing left to ask, the answer goes to whoever is waiting for it; otherwise to the person.
         let said = [];
         // A turn that waits on a command does not answer yet: the output comes back first.
-        const proposals = found.commands.map((command) => message(meta.node, PERSON, '', 'done', { command: { text: command, state: 'pending' }, chain: meta.chain }));
+        const propose = (text, isOutside) => message(meta.node, PERSON, '', 'done', { command: { text, outside: isOutside, state: 'pending' }, chain: meta.chain });
+        // The same command already waiting for the person is not offered a second time.
+        const isNew = (isOutside) => (text) => !network.messages.some((item) => item.from === meta.node && item.command?.state === 'pending' && item.command.outside === isOutside && item.command.text === text);
+        const proposals = [...inside.commands.filter(isNew(false)).map((text) => propose(text, false)), ...outside.commands.filter(isNew(true)).map((text) => propose(text, true))];
+        for (const item of proposals) toRun.push(item);
         if (proposals.length) said = answer ? [message(meta.node, PERSON, answer, 'done', note)] : [];
         else if (asker && !sent.length) said = [message(meta.node, asker, answer || '(no answer)', 'queued', { kind: 'reply', chain: back, ...note })];
         else if (answer || !sent.length) said = [message(meta.node, PERSON, answer, 'done', note)];
@@ -279,11 +289,62 @@ export function createNetworkService({
         const [first, ...rest] = [...said, ...proposals, ...sent];
         return { ...next, messages: [...next.messages, ...(first ? [{ ...first, ...extra }, ...rest] : [])] };
       });
+      if (toRun.length) autoRun(meta.id, toRun);
     }
     if (finished) pump();
   }
 
   runner.subscribe(collect);
+
+  /** Runs one command where it belongs. Returns what to tell the agent, or '' if the person stopped it. */
+  async function perform(id, proposal) {
+    const network = store.get(id);
+    const { text, outside } = proposal.command;
+    const abort = new AbortController();
+    commands.set(proposal.id, { id, abort });
+    setCommand(id, proposal.id, { state: 'running' });
+    let result;
+    try {
+      const cwd = network.projectId ? projects.folderFor(network.projectId, network.folder) : network.folder;
+      result = await (outside ? execute : executeInside)(text, cwd, { signal: abort.signal });
+    } catch (error) {
+      result = { code: -1, output: error.message };
+    }
+    commands.delete(proposal.id);
+    const output = redact(result.output || '');
+    setCommand(id, proposal.id, { state: 'done', code: result.code, output });
+    return abort.signal.aborted ? '' : `Command:\n${text}\nExit code: ${result.code}\nOutput:\n${output || '(empty)'}`;
+  }
+
+  /** What needs no click: commands confined to the folder, and those the person said may always run. */
+  async function autoRun(id, proposals) {
+    const network = store.get(id);
+    const inside = proposals.filter((item) => !item.command.outside);
+    const ready = [...inside, ...proposals.filter((item) => item.command.outside && network.allowed?.includes(item.command.text))];
+    if (!ready.length) return;
+    if (inside.length) {
+      // Without a copy to go back to, the person decides.
+      const snapshot = `before-${inside[0].id}`;
+      let copied = false;
+      try { copied = backupFolder(network.folder, join(undoRoot, id, snapshot)); } catch { /* unreadable: ask */ }
+      if (!copied) {
+        for (const item of inside) setCommand(id, item.id, { noBackup: true });
+        return;
+      }
+      for (const item of inside) setCommand(id, item.id, { snapshot });
+    }
+    const results = [];
+    for (const item of ready) {
+      // Stop, or a click, may have got there first.
+      if (store.get(id).messages.find((entry) => entry.id === item.id)?.command.state !== 'pending') continue;
+      const result = await perform(id, item);
+      if (!result) return;
+      results.push(result);
+    }
+    const waiting = proposals.filter((item) => !ready.includes(item)).map((item) => item.command.text);
+    if (waiting.length) results.push(`Still waiting for the person to allow these, so do not ask for them again:\n${waiting.join('\n')}`);
+    if (results.length) report(id, ready[0], results.join('\n\n'));
+  }
 
   /** Tells the agent what became of its command. It does not open a new round of turns. */
   function report(id, proposal, text) {
@@ -343,29 +404,30 @@ export function createNetworkService({
       pump();
       return store.get(id);
     },
-    /** The person runs or refuses one proposed command. */
-    decide(id, messageId, { run } = {}) {
+    /** The person runs or refuses one command. "always" lets this exact one run outside from now on. */
+    decide(id, messageId, { run, always = false } = {}) {
       const network = store.get(id);
       const proposal = network.messages.find((item) => item.id === messageId && item.command);
       if (!proposal) throw new NotFoundError('That command is not in this team', 'network_command_unknown');
       if (proposal.command.state !== 'pending') throw new ConflictError('That command was already decided', 'network_command_decided');
-      const { text } = proposal.command;
+      const { text, outside } = proposal.command;
       if (run !== true) {
         setCommand(id, messageId, { state: 'refused' });
         report(id, proposal, `The person refused to run this command:\n${text}`);
         return store.get(id);
       }
       if (!network.allowCommands) throw new ConflictError('This team may not run commands', 'network_command_disabled');
-      const cwd = network.projectId ? projects.folderFor(network.projectId, network.folder) : network.folder;
-      const abort = new AbortController();
-      commands.set(messageId, { id, abort });
-      setCommand(id, messageId, { state: 'running' });
-      execute(text, cwd, { signal: abort.signal }).then(({ code, output }) => {
-        commands.delete(messageId);
-        const shown = redact(output || '');
-        setCommand(id, messageId, { state: 'done', code, output: shown });
-        if (!abort.signal.aborted) report(id, proposal, `Command:\n${text}\nExit code: ${code}\nOutput:\n${shown || '(empty)'}`);
-      });
+      if (always && outside) edit(id, (current) => ({ ...current, allowed: [...new Set([...(current.allowed ?? []), text])].slice(-50) }));
+      perform(id, proposal).then((result) => { if (result) report(id, proposal, result); });
+      return store.get(id);
+    },
+    /** Puts the folder back as it was before a command that ran on its own. */
+    restore(id, messageId) {
+      const network = store.get(id);
+      const item = network.messages.find((entry) => entry.id === messageId);
+      if (!item?.command?.snapshot) throw new NotFoundError('There is no copy from before that command', 'chat_undo_not_found');
+      restoreFolder(join(undoRoot, id, item.command.snapshot), network.folder);
+      setCommand(id, messageId, { restored: true });
       return store.get(id);
     },
     undo(id, turnId, { force = false } = {}) {

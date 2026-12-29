@@ -110,16 +110,21 @@ export function createNetworkView({ root, api, projects, confirm, onError, onEdi
   }
 
   function commandCard(message) {
-    const { text, state, code, output } = message.command;
-    const decide = (runIt) => run(() => api.decide(current.id, message.id, runIt));
+    const { text, state, code, output, outside, snapshot, restored, noBackup } = message.command;
+    const decide = (runIt, always = false) => run(() => api.decide(current.id, message.id, runIt, always));
+    const restore = async () => { if (await confirm(t('netRestoreConfirm'))) await run(() => api.restore(current.id, message.id)); };
     return h(
       'div',
       { class: `net-command ${state}` },
       h('strong', {}, t(`netCommand_${state}`, { code })),
+      h('span', { class: 'muted' }, ` · ${t(outside ? 'netOutside' : 'netInside')}`),
+      noBackup ? h('p', { class: 'muted' }, t('netNoBackup')) : null,
       h('pre', {}, text),
       state === 'pending' ? h('div', { class: 'net-actions' },
         h('button', { type: 'button', class: 'btn sm ghost', onclick: () => decide(false) }, t('netCommandRefuse')),
-        h('button', { type: 'button', class: 'btn sm primary', onclick: () => decide(true) }, t('netCommandRun'))) : null,
+        outside ? h('button', { type: 'button', class: 'btn sm', onclick: () => decide(true, true) }, t('netAllowAlways')) : null,
+        h('button', { type: 'button', class: 'btn sm primary', onclick: () => decide(true) }, t(outside ? 'netAllowOnce' : 'netCommandRun'))) : null,
+      snapshot && state === 'done' ? h('button', { type: 'button', class: 'btn sm ghost', disabled: restored, onclick: restore }, t(restored ? 'netRestored' : 'netRestore')) : null,
       output ? h('details', {}, h('summary', {}, t('netCommandOutput')), h('pre', {}, output)) : null,
     );
   }
@@ -324,6 +329,7 @@ export function createNetworkView({ root, api, projects, confirm, onError, onEdi
     // A new team starts able to work; each command still waits for a click.
     const allowEdit = h('input', { type: 'checkbox', checked: network ? Boolean(network.allowEdit) : true });
     const allowCommands = h('input', { type: 'checkbox', checked: network ? Boolean(network.allowCommands) : true });
+    const forget = h('input', { type: 'checkbox' });
     const check = (control, label) => h('label', { class: 'net-check' }, control, h('span', {}, label));
     const limit = h('input', { type: 'number', min: 1, max: 40, value: network?.limit ?? 12 });
     const rows = [];
@@ -337,7 +343,7 @@ export function createNetworkView({ root, api, projects, confirm, onError, onEdi
 
     const save = async (event) => {
       event.preventDefault();
-      const payload = { title: title.value.trim(), folder, limit: Number(limit.value), allowEdit: allowEdit.checked, allowCommands: allowCommands.checked, nodes: rows.map((row) => row.read()) };
+      const payload = { title: title.value.trim(), folder, limit: Number(limit.value), allowEdit: allowEdit.checked, allowCommands: allowCommands.checked, forgetAllowed: forget.checked, nodes: rows.map((row) => row.read()) };
       const ok = await run(() => (network ? api.update(network.id, payload) : api.create({ ...payload, projectId: projects.id() })));
       if (!ok) return;
       dialog.close();
@@ -356,6 +362,7 @@ export function createNetworkView({ root, api, projects, confirm, onError, onEdi
       addButton,
       check(allowEdit, t('netAllowEdit')),
       check(allowCommands, t('netAllowCommands')),
+      network?.allowed?.length ? check(forget, t('netForget', { list: network.allowed.join(' | ') })) : null,
       h('p', { class: 'muted' }, t('netPowers')),
       h('div', { class: 'net-actions' },
         h('button', { type: 'button', class: 'btn ghost', onclick: () => dialog.close() }, t('cancel')),

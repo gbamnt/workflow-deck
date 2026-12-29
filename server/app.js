@@ -511,7 +511,10 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
       }
       if (req.method === 'POST' && parts.length === 4 && sub === 'commands') {
         const body = await readJsonBody(req) ?? {};
-        return sendJson(res, 200, { ok: true, network: network.decide(id, parts[3], { run: body.run === true }) });
+        return sendJson(res, 200, { ok: true, network: network.decide(id, parts[3], { run: body.run === true, always: body.always === true }) });
+      }
+      if (req.method === 'POST' && parts.length === 4 && sub === 'restore') {
+        return sendJson(res, 200, { ok: true, network: network.restore(id, parts[3]) });
       }
       if (req.method === 'POST' && parts.length === 5 && sub === 'turns' && parts[4] === 'undo') {
         const body = await readJsonBody(req) ?? {};

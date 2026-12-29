@@ -108,7 +108,7 @@ Create a team of up to 8 agents and give each one a name, an AI (Claude, ChatGPT
 
 ## What team agents can do
 
-Each team has two switches. **Files:** the agent's reply carries the file, and the server checks the path, saves a copy and writes it inside the team folder, with Undo. **Commands:** the agent proposes a command, the dashboard shows it in full, and nothing runs until you press **Run**. A command you run has your own rights on the computer: it is not confined to the folder and cannot be undone.
+Each team has two switches. **Files:** the agent's reply carries the file, and the server checks the path, saves a copy and writes it inside the team folder, with Undo. **Commands:** inside the team folder they run on their own, in a bubblewrap sandbox (WSL Ubuntu on Windows) that sees only that folder, with no internet; the folder is copied first so it can be put back. For anything outside, the agent asks and you choose **Allow once** or **Always allow**; what runs there has your own rights and cannot be undone. Needs `bwrap` installed in WSL.
 
 ## Projects
 

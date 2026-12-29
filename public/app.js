@@ -522,7 +522,8 @@ const networkView = createNetworkView({
     remove: (id) => request('DELETE', `/api/network/${encodeURIComponent(id)}`),
     send: (id, body) => request('POST', `/api/network/${encodeURIComponent(id)}/messages`, body),
     stop: (id) => request('POST', `/api/network/${encodeURIComponent(id)}/stop`),
-    decide: (id, messageId, run) => request('POST', `/api/network/${encodeURIComponent(id)}/commands/${encodeURIComponent(messageId)}`, { run }),
+    decide: (id, messageId, run, always) => request('POST', `/api/network/${encodeURIComponent(id)}/commands/${encodeURIComponent(messageId)}`, { run, always }),
+    restore: (id, messageId) => request('POST', `/api/network/${encodeURIComponent(id)}/restore/${encodeURIComponent(messageId)}`),
     undo: (id, turnId, force) => request('POST', `/api/network/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/undo`, { force }),
   },
 });
