@@ -102,6 +102,10 @@ Routines and **Ask for help** always stay **read-only**. In Chat, each conversat
 4. **Gemini and Codex**: neither CLI is ever given write permissions; both keep their existing read-only locks. When edit mode is on, the prompt asks for complete file blocks marked with a random per-turn identifier. On the final answer of that turn, the server (`server/chat/file-blocks.js`) parses and validates every block atomically using the same `server/chat/paths.js` rules and `server/chat/backup.js` manifest as Claude. Forged blocks without the round's identifier are ignored; any incomplete, oversized, binary, or refused-path block cancels all writes for that round and displays the reason. Files are never deleted.
 5. After each reply, the changed files are listed with an **Undo** button that restores backups and deletes files created in that turn. If a file changed again after the reply, Workflow Deck warns you and asks for confirmation before overwriting it.
 
+## Where things are
+
+A side menu: **Start** (every project with its teams; "Open team" shows the live team screen, "Back" returns), **Chat** (one assistant), **Activity** (what is running now), **Assistants** (the job sheets) and **Automations** (sequences and scheduled tasks). Older section names below (Live team, Companies, Now, Team, Workflows) refer to these screens. Keys 1 to 5 jump between them.
+
 ## Live team
 
 Create a team of up to 8 agents and give each one a name, an AI (Claude, ChatGPT/Codex, Gemini or an open model), a model and a role. Write to any of them; they write to each other, and answers go back to whoever asked. The map shows who is talking to whom. There is a limit of turns per request and a **Stop** button, and every turn uses the plan of that agent's AI. Team agents are **read-only**.

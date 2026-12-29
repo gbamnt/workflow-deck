@@ -1,6 +1,6 @@
 {
   "name": "workflow-deck",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A live control room for the workflows running and scheduled on your machine. View, run, stop and reschedule them from the browser.",
   "type": "module",
   "license": "MIT",

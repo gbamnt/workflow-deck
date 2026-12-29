@@ -1,4 +1,4 @@
-// "Companies": every project as a company, with its teams and the people (agents) in them.
+// The start page: every project with its teams and the agents in them, and what to do next.
 import { character } from './character.js';
 import { h } from './dom.js';
 import { t } from './i18n.js';
@@ -14,7 +14,7 @@ export function groupByProject(projects, teams) {
   return loose.length ? [...companies, { id: '', name: '', teams: loose }] : companies;
 }
 
-export function createCompaniesView({ root, api, onOpenTeam, onEditAgent, onError }) {
+export function createCompaniesView({ root, api, selected = () => '', onOpenTeam, onNewProject, onNewTeam, onChat, onEditAgent, onError }) {
   let data = { projects: [], teams: [] };
 
   function person(member) {
@@ -31,15 +31,19 @@ export function createCompaniesView({ root, api, onOpenTeam, onEditAgent, onErro
     );
   }
 
-  function company({ name, teams }) {
+  const button = (label, onclick, kind = '') => h('button', { type: 'button', class: `btn sm ${kind}`, onclick }, label);
+
+  function company({ id, name, teams }) {
     const people = teams.reduce((sum, team) => sum + team.members.length, 0);
     return h(
       'section', { class: 'card company' },
-      h('div', { class: 'card-head' }, h('h2', {}, name || t('companyNone')), h('span', { class: 'muted' }, t('companyCount', { teams: teams.length, people }))),
+      h('div', { class: 'card-head' },
+        h('div', { class: 'company-title' }, h('h2', {}, name || t('companyNone')), h('span', { class: 'muted' }, t('companyCount', { teams: teams.length, people }))),
+        id ? h('div', { class: 'company-actions' }, button(t('homeChat'), () => onChat(id), 'ghost'), button(t('homeNewTeam'), () => onNewTeam(id))) : null),
       teams.length
         ? teams.map((team) => h(
           'div', { class: 'company-team' },
-          h('button', { type: 'button', class: 'btn ghost sm', onclick: () => onOpenTeam(team) }, `${team.title || team.folder} →`),
+          h('div', { class: 'company-team-head' }, h('h3', {}, team.title || team.folder), button(`${t('homeOpenTeam')} →`, () => onOpenTeam(team), 'primary')),
           h('div', { class: 'company-people' }, team.members.map(person)),
         ))
         : h('p', { class: 'muted company-empty' }, t('companyEmpty')),
@@ -47,8 +51,12 @@ export function createCompaniesView({ root, api, onOpenTeam, onEditAgent, onErro
   }
 
   function render() {
-    const companies = groupByProject(data.projects, data.teams);
-    root.replaceChildren(...(companies.length ? companies.map(company) : [h('p', { class: 'empty' }, t('companiesEmpty'))]));
+    const chosen = selected();
+    const companies = groupByProject(data.projects, data.teams).filter((item) => !chosen || item.id === chosen);
+    root.replaceChildren(
+      h('div', { class: 'home-bar' }, button(t('homeNewProject'), onNewProject, companies.length ? '' : 'primary')),
+      ...(companies.length ? companies.map(company) : [h('p', { class: 'empty' }, t('companiesEmpty'))]),
+    );
   }
 
   async function load() {

@@ -1,3 +1,5 @@
+import SHELL from './i18n-shell.js';
+
 const DICTIONARIES = {
   en: {
     usageWeek: 'week', usageDays: '{n} days', usageFree: '{n}% left', usageResets: 'Renews {when}',
@@ -41,7 +43,7 @@ const DICTIONARIES = {
     netRemoveAgent: 'Remove agent',
     netAgentsHint: 'Name, engine, model, agent file and job of each one.',
     chatTeamProposal: 'Proposed team ({n} agents)', chatCreateTeam: 'Create team',
-    tabCompanies: 'Companies', companyNone: 'No project', companyCount: '{teams} teams · {people} agents', companyEmpty: 'No team in this company yet. Create one in Live team.', companiesEmpty: 'Create a project and a team to see your companies here.',
+    tabCompanies: 'Start', companyNone: 'No project', companyCount: 'Teams: {teams} · agents: {people}', companyEmpty: 'No team in this project yet.', companiesEmpty: 'Create your first project to start.',
     lookButton: 'Character', lookTitle: 'Character of {name}', lookSkills: 'Tools and skills', lookAuto: 'Automatic', netSkills: 'Skills ({n})', err_look_invalid: 'That look is not valid.',
     look_skin: 'Skin', look_hair: 'Hair', look_hairColor: 'Hair colour', look_outfit: 'Outfit', look_clothes: 'Clothes colour', look_accessory: 'Accessory',
     lookValue_short: 'Short', lookValue_round: 'Round', lookValue_bun: 'Bun', lookValue_tuft: 'Tuft', lookValue_long: 'Long', lookValue_curly: 'Curly', lookValue_none: 'None',
@@ -83,7 +85,7 @@ const DICTIONARIES = {
     netConfirmRemove: 'Delete this team and its messages? Agent files are not touched.',
     kind_ai: 'AI', kind_script: 'Script, no AI', kind_app: 'Program, no AI', kind_windows: 'Windows, no AI',
     aiShort_open: 'Open source',
-    tabNow: 'Now', tabRoutines: 'Routines', tabChat: 'Chat',
+    tabNow: 'Activity', tabRoutines: 'Automations', tabChat: 'Chat',
     usageTitle: 'AI quota', usageDetails: 'AI plan limits',
     subtabFlows: 'Step by step', subtabTasks: 'PC schedule',
     routineNote_flows: 'Runs only while this dashboard is open and never changes files.',
@@ -91,7 +93,7 @@ const DICTIONARIES = {
     language: 'Language', theme: 'Theme', themeDark: 'Dark', themeLight: 'Light',
     viewList: 'List', viewMap: 'Map', nowViewLabel: 'View mode',
     nowColProject: 'Project', nowColAssistant: 'Assistant', nowColDoing: 'Doing now',
-    tabTeam: 'Team', teamHint: 'Manage your teams, edit members or talk to a whole team in Claude. Changes save a backup first.',
+    tabTeam: 'Assistants', teamHint: 'Manage your teams, edit members or talk to a whole team in Claude. Changes save a backup first.',
     teamQuotaNote: 'Running a team calls several assistants and spends more of your Claude quota (US$ {budget} cap per turn).',
     teamReportsTo: 'Reports to', teamNoBoss: 'Nobody', teamReset: 'Undo my choice', teamUnder: '{n} under', teamSize: '{n} agents',
     teamNoChief: 'no chief', teamLoose: 'Without a team', teamEmpty: 'No agent files found.', teamError: 'Could not read the team: {error}',
@@ -385,7 +387,7 @@ const DICTIONARIES = {
     netRemoveAgent: 'Tirar agente',
     netAgentsHint: 'Nome, IA, modelo, arquivo do agente e função de cada um.',
     chatTeamProposal: 'Time proposto ({n} agentes)', chatCreateTeam: 'Criar time',
-    tabCompanies: 'Empresas', companyNone: 'Sem projeto', companyCount: '{teams} times · {people} agentes', companyEmpty: 'Nenhum time nesta empresa ainda. Crie um em Time ao vivo.', companiesEmpty: 'Crie um projeto e um time para ver suas empresas aqui.',
+    tabCompanies: 'Início', companyNone: 'Sem projeto', companyCount: 'Times: {teams} · agentes: {people}', companyEmpty: 'Nenhum time neste projeto ainda.', companiesEmpty: 'Crie seu primeiro projeto para começar.',
     lookButton: 'Personagem', lookTitle: 'Personagem de {name}', lookSkills: 'Ferramentas e skills', lookAuto: 'Automático', netSkills: 'Skills ({n})', err_look_invalid: 'Essa aparência não é válida.',
     look_skin: 'Pele', look_hair: 'Cabelo', look_hairColor: 'Cor do cabelo', look_outfit: 'Roupa', look_clothes: 'Cor da roupa', look_accessory: 'Acessório',
     lookValue_short: 'Curto', lookValue_round: 'Arredondado', lookValue_bun: 'Coque', lookValue_tuft: 'Topete', lookValue_long: 'Longo', lookValue_curly: 'Cacheado', lookValue_none: 'Nenhum',
@@ -427,7 +429,7 @@ const DICTIONARIES = {
     netConfirmRemove: 'Apagar este time e as mensagens dele? Os arquivos dos agentes não são tocados.',
     kind_ai: 'IA', kind_script: 'Script, sem IA', kind_app: 'Programa, sem IA', kind_windows: 'Windows, sem IA',
     aiShort_open: 'Open source',
-    tabNow: 'Agora', tabRoutines: 'Rotinas', tabChat: 'Conversa',
+    tabNow: 'Atividade', tabRoutines: 'Automações', tabChat: 'Conversa',
     usageTitle: 'Cota de IA', usageDetails: 'Limites dos planos de IA',
     subtabFlows: 'Em etapas', subtabTasks: 'Horários do PC',
     routineNote_flows: 'Só roda com este painel aberto e não altera arquivos.',
@@ -435,7 +437,7 @@ const DICTIONARIES = {
     language: 'Idioma', theme: 'Tema', themeDark: 'Escuro', themeLight: 'Claro',
     viewList: 'Lista', viewMap: 'Mapa', nowViewLabel: 'Modo de exibição',
     nowColProject: 'Projeto', nowColAssistant: 'Assistente', nowColDoing: 'O que está fazendo',
-    tabTeam: 'Equipe', teamHint: 'Gerencie suas equipes, edite membros ou converse com uma equipe inteira no Claude. Toda mudança salva uma cópia antes.',
+    tabTeam: 'Assistentes', teamHint: 'Gerencie suas equipes, edite membros ou converse com uma equipe inteira no Claude. Toda mudança salva uma cópia antes.',
     teamQuotaNote: 'Rodar uma equipe chama vários assistentes e gasta mais da sua cota do Claude (teto de US$ {budget} por rodada).',
     teamReportsTo: 'Responde a', teamNoBoss: 'Ninguém', teamReset: 'Desfazer minha escolha', teamUnder: '{n} abaixo', teamSize: '{n} assistentes',
     teamNoChief: 'sem chefe', teamLoose: 'Assistentes independentes', teamEmpty: 'Nenhuma ficha de assistente encontrada.', teamError: 'Não foi possível ler a equipe: {error}',
@@ -688,6 +690,8 @@ const DICTIONARIES = {
     aiShort_claude: 'Claude', aiShort_gemini: 'Gemini', aiShort_codex: 'Codex',
   },
 };
+
+for (const lang of Object.keys(SHELL)) Object.assign(DICTIONARIES[lang], SHELL[lang]);
 
 const LOCALES = { en: 'en-US', pt: 'pt-BR' };
 let language = 'en';

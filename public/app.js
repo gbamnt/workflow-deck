@@ -317,6 +317,7 @@ const projects = createProjects({
   onChange() {
     chat.reset();
     networkView.reload();
+    companiesView.render();
   },
   api: {
     list: () => request('GET', '/api/projects'),
@@ -531,10 +532,21 @@ const companiesView = createCompaniesView({
   root: $('#view-companies'),
   api: { projects: () => request('GET', '/api/projects'), teams: () => request('GET', '/api/network') },
   onEditAgent: editAgent,
+  selected: () => projects.id(),
   onOpenTeam(team) {
     projects.select(team.projectId ?? '');
     networkView.show(team.id);
     location.hash = '#network';
+  },
+  onNewProject: () => $('#project-manage').click(),
+  onNewTeam(projectId) {
+    projects.select(projectId);
+    location.hash = '#network';
+    networkView.create();
+  },
+  onChat(projectId) {
+    projects.select(projectId);
+    location.hash = '#chat';
   },
   onError: report,
 });
@@ -547,7 +559,7 @@ function applyRuns({ available, runs }) {
 
 $('#open-run').addEventListener('click', () => runPanel.open());
 
-const NAV_LABELS = { companies: 'tabCompanies', network: 'tabNetwork', chat: 'tabChat', now: 'tabNow', team: 'tabTeam', routines: 'tabRoutines' };
+const NAV_LABELS = { companies: 'tabCompanies', chat: 'tabChat', now: 'tabNow', team: 'tabTeam', routines: 'tabRoutines' };
 
 function renderTabs() {
   $('#open-run').textContent = t('runAgent');
@@ -572,6 +584,14 @@ function renderTabs() {
     }
   }
 
+  // Every screen but the chat says what it is for; a team also offers the way back.
+  const inTeam = route.view === 'network';
+  $('#page-head').hidden = route.view === 'chat';
+  $('#page-title').textContent = t(`head_${inTeam ? 'network' : route.screen}`);
+  $('#page-desc').textContent = t(`desc_${inTeam ? 'network' : route.screen}`);
+  $('#page-back').hidden = !inTeam;
+  $('#page-back').textContent = `← ${t('head_companies')}`;
+
   // Read again each time the tab is opened, so new or edited agents show up.
   if (route.view === 'team' && shownView !== 'team' && state.token) teamView.load();
   if (route.view === 'network' && shownView !== 'network' && state.token) networkView.load();
@@ -581,7 +601,7 @@ function renderTabs() {
   const busy = agents.filter((agent) => !['done', 'idle', 'waiting'].includes(agent.activity)).length;
   for (const link of document.querySelectorAll('[data-nav]')) {
     const screen = link.dataset.nav;
-    link.textContent = t(NAV_LABELS[screen]);
+    link.replaceChildren(h('span', {}, t(NAV_LABELS[screen])), h('small', { class: 'nav-hint' }, t(`hint_${screen}`)));
     if (screen === 'now' && busy) link.append(h('b', {}, String(busy)));
     if (screen === route.screen) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');

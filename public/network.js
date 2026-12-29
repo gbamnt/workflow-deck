@@ -229,15 +229,34 @@ export function createNetworkView({ root, api, projects, confirm, onError, onEdi
     map.replaceChildren(lines, ...counts, ...boxes);
   }
 
+  /* Long messages and command results start folded; what was opened stays open while the list is redrawn. */
+  const unfolded = new Set();
+  const LONG = 420;
+
   const who = (name) => (name === PERSON ? t('you') : name);
 
+  function outputBubble(message, title) {
+    return h('article', { class: 'net-message output' },
+      h('details', { open: unfolded.has(message.id), ontoggle: (event) => (event.currentTarget.open ? unfolded.add(message.id) : unfolded.delete(message.id)) },
+        h('summary', {}, `${title} → ${who(message.to)}`),
+        h('pre', {}, message.text)),
+      message.error ? h('p', { class: 'net-error' }, formatError({ code: message.errorCode ?? '', message: message.error })) : null);
+  }
+
   function bubble(message) {
+    // What the dashboard writes back to an agent in your name is not something you typed.
+    if (message.from === PERSON && /^Command:\n/.test(message.text)) return outputBubble(message, t('netOutputTitle'));
+    if (message.from === PERSON && /^The person refused/.test(message.text)) return outputBubble(message, t('netRefusedTitle'));
     const text = message.text || (message.status === 'done' && !message.command && !message.changes ? t('netNoAnswer') : '');
     return h(
       'article',
       { class: `net-message ${message.status}${message.from === PERSON ? ' mine' : ''}` },
       h('header', {}, `${who(message.from)} → ${who(message.to)}`, message.status === 'done' ? null : h('em', {}, t(`netMessage_${message.status}`))),
-      h('div', { class: 'markdown' }, renderMarkdown(text)),
+      h('div', { class: `markdown${text.length > LONG && !unfolded.has(message.id) ? ' clip' : ''}` }, renderMarkdown(text)),
+      text.length > LONG ? h('button', {
+        type: 'button', class: 'btn ghost sm more',
+        onclick: () => { if (!unfolded.delete(message.id)) unfolded.add(message.id); renderChat(); },
+      }, t(unfolded.has(message.id) ? 'netLess' : 'netMore')) : null,
       message.command ? commandCard(message) : null,
       message.changes ? changesList(message) : null,
       message.editError ? h('p', { class: 'net-error' }, formatError({ code: message.editErrorCode ?? '', message: message.editError })) : null,
@@ -375,6 +394,11 @@ export function createNetworkView({ root, api, projects, confirm, onError, onEdi
   return {
     load,
     render,
+    /** A new team for the chosen project, asked from the start page. */
+    async create() {
+      await load();
+      edit(null);
+    },
     /** Opens this team the next time the screen is shown. */
     show(id) {
       current = { id };

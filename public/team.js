@@ -133,7 +133,7 @@ export function createTeamView({ root, api, panel, confirm, toast, onError, onCh
   }
 
   function section(team) {
-    const shown = open.get(team.id) ?? team.hasChief;
+    const shown = open.get(team.id) ?? false;
     const flat = flatten(team.roots);
     const runnable = Boolean(team.id && team.chief && flat.length >= 2);
     const hasReadOnly = flat.some((item) => item.readOnly);
@@ -158,7 +158,7 @@ export function createTeamView({ root, api, panel, confirm, toast, onError, onCh
       class: 'card team', open: shown,
       onToggle: (event) => {
         const next = event.currentTarget.open;
-        if (next === (open.get(team.id) ?? team.hasChief)) return;
+        if (next === (open.get(team.id) ?? false)) return;
         open.set(team.id, next);
         render();
       },

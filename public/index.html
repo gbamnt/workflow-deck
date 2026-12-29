@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/pickers.css">
   <link rel="stylesheet" href="/network.css">
 <link rel="stylesheet" href="/looks.css">
+  <link rel="stylesheet" href="/shell.css">
 </head>
 <body>
   <header class="topbar">
@@ -22,15 +23,16 @@
       <span id="source" class="badge"></span>
     </div>
     <nav class="tabs">
-      <a href="#chat" data-nav="chat"></a>
+      <span class="nav-group" data-i18n="navWork"></span>
       <a href="#companies" data-nav="companies"></a>
-      <a href="#network" data-nav="network"></a>
+      <a href="#chat" data-nav="chat"></a>
       <a href="#agents" data-nav="now"></a>
+      <span class="nav-group" data-i18n="navSetup"></span>
       <a href="#team" data-nav="team"></a>
       <a href="#flows" data-nav="routines"></a>
     </nav>
     <div class="top-actions">
-      <div class="project-switch"><select id="project-select"></select><button id="project-manage" type="button" class="btn ghost sm"></button></div>
+      <div class="project-switch"><span data-i18n="navProject"></span><select id="project-select"></select><button id="project-manage" type="button" class="btn ghost sm"></button></div>
       <div id="usage" class="usage-wrap" hidden></div>
       <span id="live" class="live" role="status"></span>
       <input id="search" type="search" autocomplete="off" spellcheck="false" hidden>
@@ -40,6 +42,12 @@
       </div>
     </div>
   </header>
+
+  <div id="page-head" class="page-head" hidden>
+    <a id="page-back" class="back" href="#companies" hidden></a>
+    <h1 id="page-title"></h1>
+    <p id="page-desc"></p>
+  </div>
 
   <main id="view-chat" class="chat-view">
     <section id="chat-root" class="chat-shell"></section>

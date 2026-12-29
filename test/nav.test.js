@@ -14,11 +14,11 @@ import {
   prepareNowList,
 } from '../public/nav.js';
 
-test('parseRoute defaults to Chat when hash is empty or unknown, and preserves old hashes', () => {
-  assert.deepEqual(parseRoute(''), { screen: 'chat', view: 'chat', routineTab: null });
-  assert.deepEqual(parseRoute('#'), { screen: 'chat', view: 'chat', routineTab: null });
+test('parseRoute defaults to the start page when hash is empty or unknown, and preserves old hashes', () => {
+  assert.deepEqual(parseRoute(''), { screen: 'companies', view: 'companies', routineTab: null });
+  assert.deepEqual(parseRoute('#'), { screen: 'companies', view: 'companies', routineTab: null });
   assert.deepEqual(parseRoute('#chat'), { screen: 'chat', view: 'chat', routineTab: null });
-  assert.deepEqual(parseRoute('#unknown'), { screen: 'chat', view: 'chat', routineTab: null });
+  assert.deepEqual(parseRoute('#unknown'), { screen: 'companies', view: 'companies', routineTab: null });
   assert.deepEqual(parseRoute('#agents'), { screen: 'now', view: 'agents', routineTab: null });
   assert.deepEqual(parseRoute('#now'), { screen: 'now', view: 'agents', routineTab: null });
   assert.deepEqual(parseRoute('#team'), { screen: 'team', view: 'team', routineTab: null });
@@ -27,12 +27,13 @@ test('parseRoute defaults to Chat when hash is empty or unknown, and preserves o
   assert.deepEqual(parseRoute('#tasks'), { screen: 'routines', view: 'tasks', routineTab: 'tasks' });
 });
 
-test('shortcutHash maps 1, 2, 3, 4 to screens unless typing or holding modifiers', () => {
-  assert.equal(shortcutHash('1'), '#chat');
-  assert.equal(shortcutHash('2'), '#agents');
-  assert.equal(shortcutHash('3'), '#team');
-  assert.equal(shortcutHash('4'), '#flows');
-  assert.equal(shortcutHash('5'), null);
+test('shortcutHash maps 1 to 5 to screens unless typing or holding modifiers', () => {
+  assert.equal(shortcutHash('1'), '#companies');
+  assert.equal(shortcutHash('2'), '#chat');
+  assert.equal(shortcutHash('3'), '#agents');
+  assert.equal(shortcutHash('4'), '#team');
+  assert.equal(shortcutHash('5'), '#flows');
+  assert.equal(shortcutHash('6'), null);
   assert.equal(shortcutHash('a'), null);
 
   assert.equal(shortcutHash('1', { activeTag: 'INPUT' }), null);
@@ -42,7 +43,12 @@ test('shortcutHash maps 1, 2, 3, 4 to screens unless typing or holding modifiers
   assert.equal(shortcutHash('1', { ctrlKey: true }), null);
   assert.equal(shortcutHash('2', { metaKey: true }), null);
   assert.equal(shortcutHash('3', { altKey: true }), null);
-  assert.equal(shortcutHash('4', { activeTag: 'BUTTON' }), '#flows');
+  assert.equal(shortcutHash('4', { activeTag: 'BUTTON' }), '#team');
+});
+
+test('a team agent is listed by its name, not by the prompt it received', () => {
+  const [item] = prepareNowList([{ id: '1', kind: 'session', title: 'You are "critico", one agent in a team that works together.' }]);
+  assert.equal(item.name, 'critico (time)');
 });
 
 test('parseShowOthers defaults to false and only enables on explicit "true"', () => {

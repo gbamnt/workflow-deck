@@ -5,7 +5,7 @@ export const MINE_ORIGINS = ['all', 'ai', 'script'];
 export const ALL_ORIGINS = ['all', 'ai', 'script', 'app', 'windows'];
 
 const PERSONAL_ORIGINS = new Set(['ai', 'script']);
-const SCREEN_SHORTCUTS = { 1: '#chat', 2: '#agents', 3: '#team', 4: '#flows' };
+const SCREEN_SHORTCUTS = { 1: '#companies', 2: '#chat', 3: '#agents', 4: '#team', 5: '#flows' };
 const TYPING_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 const FINISHED_ACTIVITIES = new Set(['done', 'idle', 'scheduled']);
 const WAITING_ACTIVITIES = new Set(['waiting', 'asking']);
@@ -16,11 +16,9 @@ export function parseRoute(hash = '') {
   if (clean === 'agents' || clean === 'now') {
     return { screen: 'now', view: 'agents', routineTab: null };
   }
-  if (clean === 'companies') {
-    return { screen: 'companies', view: 'companies', routineTab: null };
-  }
   if (clean === 'network') {
-    return { screen: 'network', view: 'network', routineTab: null };
+    // A team is the detail of a project on the start page, not a place of its own.
+    return { screen: 'companies', view: 'network', routineTab: null };
   }
   if (clean === 'team') {
     return { screen: 'team', view: 'team', routineTab: null };
@@ -31,10 +29,13 @@ export function parseRoute(hash = '') {
   if (clean === 'tasks') {
     return { screen: 'routines', view: 'tasks', routineTab: 'tasks' };
   }
-  return { screen: 'chat', view: 'chat', routineTab: null };
+  if (clean === 'chat') {
+    return { screen: 'chat', view: 'chat', routineTab: null };
+  }
+  return { screen: 'companies', view: 'companies', routineTab: null };
 }
 
-/** Returns the target hash for keys 1, 2, 3, 4, or null when typing or using modifier keys. */
+/** Returns the target hash for keys 1 to 5, or null when typing or using modifier keys. */
 export function shortcutHash(key, options = {}) {
   const { activeTag = '', isContentEditable = false, ctrlKey = false, metaKey = false, altKey = false } = options;
   if (ctrlKey || metaKey || altKey || isContentEditable) return null;
@@ -79,6 +80,12 @@ function activityRank(activity) {
   return 3;
 }
 
+/** A team agent's session is titled by the prompt it was sent; its own name says more. */
+function sessionName(title) {
+  const match = /^You are "([^"]+)", one agent in a team/.exec(title ?? '');
+  return match ? `${match[1]} (time)` : title;
+}
+
 /** Returns a sorted copy of Agora items ready for the simple list view. */
 export function prepareNowList(items, { activeOnly = false } = {}) {
   const filtered = activeOnly
@@ -88,7 +95,7 @@ export function prepareNowList(items, { activeOnly = false } = {}) {
   return filtered
     .map((item) => {
       const isTask = item.kind === 'task';
-      const name = isTask ? (item.workflow?.name || item.id) : (item.title || item.type || item.id);
+      const name = isTask ? (item.workflow?.name || item.id) : (sessionName(item.title) || item.type || item.id);
       const role = !isTask && item.type && item.type !== name ? item.type : '';
       return {
         id: item.id,
