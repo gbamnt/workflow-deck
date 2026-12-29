@@ -1,5 +1,7 @@
 // The little worker in each card. Original artwork, drawn in SVG.
 // Each one keeps its own look and rhythm, and every activity has two ways of being acted out.
+import { lookOf } from './looks.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function svg(tag, attributes = {}, ...children) {
@@ -55,7 +57,19 @@ const HAIR_STYLES = [
   () => [path('M53 44q-4-25 17-25t17 25l-5-2q1-13-12-14-13 1-12 14z', 'hair')],
   () => [path('M55 34q3-13 15-13t15 13q-15-6-30 0z', 'hair'), circle(70, 18, 6, 'hair')],
   () => [path('M62 24q2-8 8-9-2 4 1 5 4-4 8-2-4 2-4 6z', 'hair')],
+  () => [path('M55 37q1-15 15-15t15 15q-8-9-15-8t-15 8z', 'hair'), path('M54 34q-5 14-2 28 6 2 9-2-5-12-3-24zM86 34q5 14 2 28-6 2-9-2 5-12 3-24z', 'hair')],
+  () => [circle(56, 34, 6, 'hair'), circle(61, 26, 7, 'hair'), circle(70, 22, 8, 'hair'), circle(79, 26, 7, 'hair'), circle(84, 34, 6, 'hair')],
 ];
+const HAIR_NAMES = ['short', 'round', 'bun', 'tuft', 'long', 'curly'];
+// The first styles are the ones given out on their own; long and curly hair are chosen by the person.
+const AUTO_HAIRS = 4;
+
+const OUTFITS = {
+  shirt: () => [],
+  tie: () => ACCESSORIES.tie(),
+  hoodie: () => [path('M57 62q13 13 26 0', 'gear line'), path('M66 68v9M74 68v9', 'gear line')],
+  jacket: () => [path('M70 76l-10-18 -4 4zM70 76l10-18 4 4z', 'gear'), path('M70 76v12', 'gear line')],
+};
 
 const ACCESSORIES = {
   glasses: () => [group('gear line', circle(63, 40, 5, ''), circle(77, 40, 5, ''), path('M68 40h4', ''))],
@@ -176,17 +190,22 @@ export function character(activity, who = {}) {
   const seed = seedFor(who.id ?? who.type ?? activity);
   const variants = SCENES[activity] ?? SCENES.working;
   const scene = variants[(seed >>> 3) % variants.length]();
-  const role = roleFor(who.type);
+  const look = who.look ?? lookOf(who.type) ?? {};
+  const auto = roleFor(who.type);
+  const chosen = look.accessory === 'none' ? '' : look.accessory;
+  const role = look.accessory ? chosen : (auto === 'tie' ? '' : auto);
+  const outfit = look.outfit ?? (auto === 'tie' ? 'tie' : 'shirt');
+  const hairStyle = look.hair ? HAIR_NAMES.indexOf(look.hair) : (seed >>> 9) % AUTO_HAIRS;
   const standing = scene.pose === 'stand';
   const covered = role === 'cap' || role === 'beret' || role === 'visor';
 
   const head = move(scene.head ?? 'still', 70, 56,
     move('life', 70, 56,
       circle(70, 40, 17, 'skin'),
-      ...(covered ? [] : HAIR_STYLES[(seed >>> 9) % HAIR_STYLES.length]()),
+      ...(covered || hairStyle < 0 ? [] : HAIR_STYLES[hairStyle]()),
       ...EYES[scene.eyes ?? 'open'](),
       MOUTHS[scene.mouth ?? 'smile'](),
-      ...(role && role !== 'tie' ? ACCESSORIES[role]() : []),
+      ...(role ? ACCESSORIES[role]() : []),
     ));
 
   const figure = svg('svg', { viewBox: '0 0 140 112', class: `character ${activity} v${(seed >>> 3) % variants.length}`, 'aria-hidden': 'true' },
@@ -196,7 +215,7 @@ export function character(activity, who = {}) {
     move(scene.body ?? 'breathe', 70, 90,
       standing ? move('still', 70, 86, path('M63 84v20M77 84v20', 'legs')) : group(''),
       path('M52 88V68q0-11 18-11t18 11v20z', 'shirt'),
-      ...(role === 'tie' ? ACCESSORIES.tie() : []),
+      ...OUTFITS[outfit](),
       head,
       ...(standing ? [arm('l', scene.l), arm('r', scene.r)] : []),
     ),
@@ -205,9 +224,9 @@ export function character(activity, who = {}) {
     ...(standing ? [] : [move(scene.body ?? 'breathe', 70, 90, arm('l', scene.l), arm('r', scene.r))]),
   );
 
-  figure.style.setProperty('--shirt', SHIRTS[seed % SHIRTS.length]);
-  figure.style.setProperty('--skin', SKINS[(seed >>> 6) % SKINS.length]);
-  figure.style.setProperty('--hair', HAIRS[(seed >>> 12) % HAIRS.length]);
+  figure.style.setProperty('--shirt', look.clothes ?? SHIRTS[seed % SHIRTS.length]);
+  figure.style.setProperty('--skin', look.skin ?? SKINS[(seed >>> 6) % SKINS.length]);
+  figure.style.setProperty('--hair', look.hairColor ?? HAIRS[(seed >>> 12) % HAIRS.length]);
   figure.style.setProperty('--tempo', String(0.82 + ((seed >>> 5) % 9) * 0.05));
   figure.style.setProperty('--delay', `-${((seed >>> 8) % 4000) / 1000}s`);
   return figure;

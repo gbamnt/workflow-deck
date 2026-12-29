@@ -1,0 +1,21 @@
+/* ---------- character editor ---------- */
+.look-dialog { width: min(640px, 94vw); }
+.look-stage { height: 160px; margin: 8px 0; }
+.look-rows { display: grid; gap: 8px; max-height: 45vh; overflow: auto; }
+.look-rows fieldset { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 0; padding: 0; margin: 0; }
+.look-rows legend { padding: 0; margin-bottom: 4px; }
+.look-rows button[aria-pressed="true"] { outline: 2px solid var(--amber); outline-offset: 1px; }
+.look-swatch { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border-strong); cursor: pointer; }
+
+/* ---------- companies ---------- */
+.companies-view { display: grid; gap: var(--space-4); }
+.company-team { padding: var(--space-3) var(--space-4); }
+.company-people { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-2); }
+.company-person { display: grid; justify-items: center; gap: 2px; width: 170px; padding: var(--space-2); background: transparent; color: inherit; border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; }
+.company-person .character { height: 110px; }
+.company-person small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.company-person em { font-style: normal; color: var(--muted); }
+.company-person.working { border-color: var(--amber); }
+.company-person.working em { color: var(--amber); }
+.company-empty { padding: 0 var(--space-4); }
+.net-figure { display: block; width: 90px; height: 72px; margin: 0 auto; }

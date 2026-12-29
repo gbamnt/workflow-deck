@@ -5,7 +5,21 @@ export const MAX_MESSAGES_PER_REPLY = 4;
 
 const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function buildNodePrompt({ node, nodes, from, text, token, asked = '' }) {
+const MAX_COMMANDS_PER_REPLY = 3;
+const MAX_COMMAND_CHARS = 4000;
+// Characters that could make the command on screen differ from the one that runs.
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+
+const commandHelp = (token) => [
+  '',
+  `You can ask to run a command on this computer (${process.platform === 'win32' ? 'Windows PowerShell' : 'sh'}, starting in the working folder). Write one block per command:`,
+  `<<<WD-CMD ${token}>>>`,
+  'the command',
+  `<<<WD-END ${token}>>>`,
+  `At most ${MAX_COMMANDS_PER_REPLY}. The person reads each one and decides; the output comes back to you in a later turn, so never claim it ran before you see it.`,
+];
+
+export function buildNodePrompt({ node, nodes, from, text, token, asked = '', commands = false }) {
   const others = nodes.filter((item) => item.name !== node.name);
   const roster = others.map((item) => `- ${item.name}: ${item.role || item.agent || 'assistant'}`);
   return [
@@ -23,6 +37,7 @@ export function buildNodePrompt({ node, nodes, from, text, token, asked = '' }) 
       `Send at most ${MAX_MESSAGES_PER_REPLY}, only when you need the other agent. They cannot see your conversation, so put everything they need in the message.`,
       'Answers come back to you on their own. When there is nothing left to ask, write your answer without blocks. Never send a message only to thank or confirm.',
     ] : []),
+    ...(commands ? commandHelp(token) : []),
     '',
     ...(asked ? [`Your answer (the text outside blocks, once you ask nothing else) goes back to ${asked}.`] : ['Your answer goes to the person in charge.']),
     '',
@@ -45,4 +60,18 @@ export function parseReply(reply, token, names) {
     return '';
   });
   return { answer: answer.replace(/\n{3,}/g, '\n\n').trim(), messages, unknown };
+}
+
+/** Takes the command blocks out of a reply. A command with hidden characters is dropped, never shown altered. */
+export function parseCommands(reply, token) {
+  const commands = [];
+  const mark = escape(token);
+  const pattern = new RegExp(`<<<WD-CMD ${mark}>>>[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n?<<<WD-END ${mark}>>>`, 'g');
+  const rest = String(reply ?? '').replace(pattern, (_all, body) => {
+    const command = body.replace(/\r\n/g, '\n').trim();
+    const ok = command && command.length <= MAX_COMMAND_CHARS && !HIDDEN.test(command);
+    if (ok && commands.length < MAX_COMMANDS_PER_REPLY) commands.push(command);
+    return '';
+  });
+  return { rest, commands };
 }

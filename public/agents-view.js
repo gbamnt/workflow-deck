@@ -1,5 +1,6 @@
 // The agents board: a region per project, a card per agent, arrows for who asked whom.
 // Cards are updated in place so their animations keep running.
+import { lookOf } from './looks.js';
 import { h, icon } from './dom.js';
 import { t, elapsed, compactNumber, shortModel, describeSchedule, absoluteTime, relativeTime } from './i18n.js';
 import { layoutBoard, projectKey, edgePath } from './agents-layout.js';
@@ -156,7 +157,7 @@ export function createAgentsView({ viewport, board, tools, empty, onOpen }) {
 
   function fill(card, agent, parentTitle) {
     const { lastAt, history, ...stable } = agent;
-    const signature = JSON.stringify([stable, parentTitle, t('from'), FINISHED.has(agent.activity) ? lastAt : '']);
+    const signature = JSON.stringify([stable, parentTitle, t('from'), lookOf(agent.type), FINISHED.has(agent.activity) ? lastAt : '']);
     if (signature === card.signature) return;
     card.signature = signature;
     card.element.dataset.state = agent.activity;
@@ -166,7 +167,7 @@ export function createAgentsView({ viewport, board, tools, empty, onOpen }) {
     card.element.classList.toggle('plain', plain);
     card.element.replaceChildren(...(agent.kind === 'task' ? taskBody(agent) : cardBody(agent, parentTitle)));
     // The figure is reused until the activity changes, otherwise its animation would restart.
-    const figureKey = plain ? 'plain' : agent.activity;
+    const figureKey = plain ? 'plain' : `${agent.activity} ${JSON.stringify(lookOf(agent.type))}`;
     if (figureKey !== card.figureKey) {
       card.figureKey = figureKey;
       card.figure = plain ? icon('gear') : character(agent.activity, agent);

@@ -29,6 +29,7 @@ const ASSISTANT = {
   body: 'You help by reading files in the working folder. You cannot change anything; say so if asked to.',
 };
 const EDIT_ASSISTANT_BODY = 'You help by reading and editing files inside the working folder.';
+const BLOCKS_ASSISTANT_BODY = 'You help by working on the files in the working folder. You have no write or command tools of your own: use the reply blocks described in the request.';
 const DEFAULT_BACKUP_HOOK = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'chat', 'backup-hook.js');
 const BACKUP_HOOK_TIMEOUT_SEC = 60;
 
@@ -188,8 +189,8 @@ export function createRunner({
     const edit = Boolean(internal?.edit && provider.id === 'claude');
     const agentsFile = join(tmpdir(), `wd-agent-${sessionId}.json`);
     const settingsFile = edit ? join(tmpdir(), `wd-settings-${sessionId}.json`) : null;
-    const rawBody = definition.name === ASSISTANT.name && edit
-      ? EDIT_ASSISTANT_BODY
+    const rawBody = definition.name === ASSISTANT.name && (edit || internal?.blocks)
+      ? (edit ? EDIT_ASSISTANT_BODY : BLOCKS_ASSISTANT_BODY)
       : (definition.body ?? (await readFile(definition.file, 'utf8')).replace(/^---[\s\S]*?\r?\n---\r?\n?/, '')).trim() || ASSISTANT.body;
     const skillGuides = guides.map((guide) => `Skill "${guide.name}", follow it where it applies:\n${guide.body}`);
     const instructions = [

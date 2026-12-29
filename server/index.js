@@ -22,6 +22,7 @@ import { createFlowStore } from './flows/store.js';
 import { createChatStore } from './chat/store.js';
 import { createChatService } from './chat/service.js';
 import { createNetworkService } from './network/service.js';
+import { createLookService } from './looks/service.js';
 import { createProjectService } from './projects/service.js';
 import { createDemoAdapter } from './adapters/demo.js';
 import { createWindowsAdapter } from './adapters/windows.js';
@@ -208,7 +209,9 @@ async function main() {
     projects,
     onChange: () => broadcastNetwork(),
   });
+  const looks = createLookService({ file: options.demo ? null : join(homedir(), '.workflow-deck', 'looks.json') });
   const app = createApp({
+    looks,
     adapter, agents: board, runner, flows, chat, network, projects, usage, team, origins, publicDir: PUBLIC_DIR, version, terminal,
     catalog: options.demo ? createDemoCatalog() : catalog,
     backup: options.demo ? undefined : backupAction,

@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/team.css">
   <link rel="stylesheet" href="/pickers.css">
   <link rel="stylesheet" href="/network.css">
+<link rel="stylesheet" href="/looks.css">
 </head>
 <body>
   <header class="topbar">
@@ -22,6 +23,7 @@
     </div>
     <nav class="tabs">
       <a href="#chat" data-nav="chat"></a>
+      <a href="#companies" data-nav="companies"></a>
       <a href="#network" data-nav="network"></a>
       <a href="#agents" data-nav="now"></a>
       <a href="#team" data-nav="team"></a>
@@ -97,6 +99,8 @@
     </div>
   </main>
 
+  <main id="view-companies" class="companies-view" hidden></main>
+
   <main id="view-team" hidden></main>
 
   <main id="view-network" class="routine-view" hidden></main>
@@ -127,6 +131,7 @@
   <dialog id="folder-picker" class="confirm picker-dialog"></dialog>
   <dialog id="assistant-picker" class="confirm picker-dialog"></dialog>
   <dialog id="project-dialog" class="confirm project-dialog"></dialog>
+  <dialog id="look-dialog" class="confirm look-dialog"></dialog>
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <script type="module" src="/app.js"></script>

@@ -2,15 +2,22 @@
 // One message log holds everything: an agent's chat is its slice of it, and the map is drawn from it.
 // Questions work like calls: `chain` lists who is waiting for an answer, the last one first in line.
 import { randomBytes, randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { redact } from '../agents/activity.js';
+import { applyFileEditBlocks, buildFileEditPrompt, createEditToken, summarizeFileEditBlocks } from '../chat/file-blocks.js';
+import { assertEditableFolder } from '../chat/paths.js';
+import { finalizeTurnChanges, undoTurn } from '../chat/undo.js';
 import { ConflictError, NotFoundError } from '../errors.js';
 import { ValidationError } from '../schedule.js';
-import { buildNodePrompt, MAX_MESSAGE_CHARS, parseReply } from './protocol.js';
+import { runCommand } from './commands.js';
+import { buildNodePrompt, MAX_MESSAGE_CHARS, parseCommands, parseReply } from './protocol.js';
 
 export const PERSON = 'user';
 const PROVIDERS = new Set(['claude', 'codex', 'gemini', 'open']);
 const NODE_NAME = /^[\p{L}\p{N}][\p{L}\p{N}_-]{0,39}$/u;
 const MAX_NODES = 8;
+const MAX_SKILLS = 4;
 const DEFAULT_LIMIT = 12;
 const MAX_LIMIT = 40;
 const MAX_LOG = 300;
@@ -22,12 +29,14 @@ function cleanNodes(nodes, previous = []) {
   const clean = list.map((node) => {
     const name = String(node?.name ?? '').trim();
     const provider = String(node?.provider ?? 'claude');
+    const skills = Array.isArray(node?.skills) ? node.skills.map(String) : [];
+    if (skills.length > MAX_SKILLS) return null;
     if (!NODE_NAME.test(name) || name.toLowerCase() === PERSON || names.has(name.toLowerCase()) || !PROVIDERS.has(provider)) return null;
     names.add(name.toLowerCase());
     const agent = String(node.agent || 'assistant');
     const before = previous.find((item) => item.name === name && item.provider === provider && item.agent === agent);
     return {
-      name, provider, agent,
+      name, provider, agent, skills,
       model: String(node.model ?? ''),
       role: String(node.role ?? '').trim().slice(0, 400),
       sessionId: before?.sessionId ?? '',
@@ -40,24 +49,33 @@ function cleanNodes(nodes, previous = []) {
   return clean;
 }
 
-function cleanFields({ title, folder, limit }, current = {}, projects = null) {
+function cleanFields({ title, folder, limit, allowEdit, allowCommands }, current = {}, projects = null, pathOptions = {}) {
   const projectId = current.projectId ?? '';
   const wanted = String(folder ?? current.folder ?? '').trim();
   const nextFolder = projectId ? projects.folderFor(projectId, wanted) : wanted;
   if (!nextFolder) throw new ValidationError('Folder must be an existing project folder', 'folder_invalid');
   const turns = Number(limit ?? current.limit ?? DEFAULT_LIMIT);
+  const edits = Boolean(allowEdit ?? current.allowEdit);
+  if (edits) assertEditableFolder(nextFolder, pathOptions);
   return {
     projectId,
+    allowEdit: edits,
+    allowCommands: Boolean(allowCommands ?? current.allowCommands),
     title: String(title ?? current.title ?? '').trim().slice(0, 60),
     folder: nextFolder,
     limit: Number.isInteger(turns) ? Math.min(MAX_LIMIT, Math.max(1, turns)) : DEFAULT_LIMIT,
   };
 }
 
-export function createNetworkService({ store, runner, projects = null, onChange = () => {}, retryMs = RETRY_MS }) {
+export function createNetworkService({
+  store, runner, projects = null, onChange = () => {}, retryMs = RETRY_MS,
+  undoRoot = join(homedir(), '.workflow-deck', 'undo'), pathOptions = {}, execute = runCommand,
+}) {
   /* Live runs: runId -> { id, node, messageId, token }. `busy` also covers a run that is still starting. */
   const running = new Map();
   const busy = new Set();
+  /* Approved commands still running: message id -> { id, abort }. */
+  const commands = new Map();
   let retry = null;
 
   const key = (id, node) => `${id}\n${node}`;
@@ -89,7 +107,15 @@ export function createNetworkService({ store, runner, projects = null, onChange 
 
   // Whatever was on its way when the dashboard closed is not resumed on its own: it spends the plan.
   for (const network of store.list()) {
-    if (network.messages.some((item) => item.status === 'queued' || item.status === 'working')) store.save(cancelPending(network));
+    const left = (item) => item.status === 'queued' || item.status === 'working' || item.command?.state === 'running';
+    if (!network.messages.some(left)) continue;
+    const cancelled = cancelPending(network);
+    store.save({
+      ...cancelled,
+      messages: cancelled.messages.map((item) => (item.command?.state === 'running'
+        ? { ...item, command: { ...item.command, state: 'interrupted' } }
+        : item)),
+    });
   }
 
   function fail(id, name, messageId, error, errorCode = null) {
@@ -135,10 +161,17 @@ export function createNetworkService({ store, runner, projects = null, onChange 
       if (before.length) text = `Earlier messages:\n${before.join('\n')}\n\nNow:\n${text}`;
     }
     const request = {
-      provider: node.provider, model: node.model, agent: node.agent, folder: network.folder,
-      prompt: buildNodePrompt({ node, nodes: network.nodes, from, text, token, asked: item.chain?.at(-1) ?? '' }),
+      provider: node.provider, model: node.model, agent: node.agent, folder: network.folder, skills: node.skills ?? [],
+      prompt: buildNodePrompt({ node, nodes: network.nodes, from, text, token, asked: item.chain?.at(-1) ?? '', commands: network.allowCommands }),
     };
-    const internal = { chat: true, label: `${node.name}: ${text.slice(0, 60)}`, ...(scope ? { scope } : {}) };
+    // Every engine edits the same way: the reply carries the file and the server checks, backs up and writes it.
+    const editToken = network.allowEdit ? createEditToken() : '';
+    if (editToken) request.prompt += `\n\n${buildFileEditPrompt(editToken)}`;
+    const internal = {
+      chat: true, label: `${node.name}: ${text.slice(0, 60)}`,
+      ...(scope ? { scope } : {}), ...(editToken ? { editToken, rawResult: true } : {}),
+      ...(editToken || network.allowCommands ? { blocks: true } : {}),
+    };
     if (node.sessionId && node.provider === 'claude') request.resume = { id: node.sessionId, fork: false };
     else if (node.sessionId) internal.conversationId = node.sessionId;
     try {
@@ -149,7 +182,7 @@ export function createNetworkService({ store, runner, projects = null, onChange 
         runner.stop(run.id);
         return;
       }
-      running.set(run.id, { id, node: node.name, messageIds: [...ids], chain: item.chain ?? [], token });
+      running.set(run.id, { id, node: node.name, messageIds: [...ids], chain: item.chain ?? [], token, editToken });
       collect();
     } catch (error) {
       busy.delete(key(id, node.name));
@@ -186,6 +219,22 @@ export function createNetworkService({ store, runner, projects = null, onChange 
     }
   }
 
+  /** Writes the files of a finished turn. Returns the reply without their contents and what changed. */
+  function writeFiles(meta, run, runId) {
+    if (!meta.editToken) return { reply: run.result, extra: {} };
+    const raw = runner.consumeRawResult?.(runId) ?? null;
+    const text = raw ? raw.text : run.result;
+    const turnId = randomUUID();
+    const undoDir = join(undoRoot, meta.id, turnId);
+    const result = raw?.overflow
+      ? { ok: false, applied: 0, errorCode: 'chat_edit_block_too_large', error: 'The reply was too large; no files were changed' }
+      : applyFileEditBlocks({ text, token: meta.editToken, rootDir: store.get(meta.id).folder, undoDir, pathOptions });
+    const reply = summarizeFileEditBlocks(text, meta.editToken, { written: result.ok && result.applied > 0 });
+    if (!result.ok) return { reply, extra: { editError: result.error, editErrorCode: result.errorCode } };
+    const changes = result.applied ? finalizeTurnChanges(undoDir) : [];
+    return { reply, extra: changes.length ? { turnId, changes } : {} };
+  }
+
   function collect() {
     if (!running.size) return;
     const runs = new Map(runner.list().map((run) => [run.id, run]));
@@ -200,11 +249,13 @@ export function createNetworkService({ store, runner, projects = null, onChange 
         for (const messageId of meta.messageIds) fail(meta.id, meta.node, messageId, run.error, run.errorCode ?? null);
         continue;
       }
+      const { reply, extra } = writeFiles(meta, run, runId);
       edit(meta.id, (network) => {
         const node = network.nodes.find((item) => item.name === meta.node);
         if (!node) return network;
         const others = network.nodes.map((item) => item.name).filter((name) => name !== meta.node);
-        const { answer, messages, unknown } = parseReply(run.result, meta.token, others);
+        const found = network.allowCommands ? parseCommands(reply, meta.token) : { rest: reply, commands: [] };
+        const { answer, messages, unknown } = parseReply(found.rest, meta.token, others);
         const asker = meta.chain.at(-1) ?? '';
         const back = meta.chain.slice(0, -1);
         const sent = messages.map((item) => (item.to === asker
@@ -213,7 +264,10 @@ export function createNetworkService({ store, runner, projects = null, onChange 
         const note = unknown.length ? { unknown } : {};
         // With nothing left to ask, the answer goes to whoever is waiting for it; otherwise to the person.
         let said = [];
-        if (asker && !sent.length) said = [message(meta.node, asker, answer || '(no answer)', 'queued', { kind: 'reply', chain: back, ...note })];
+        // A turn that waits on a command does not answer yet: the output comes back first.
+        const proposals = found.commands.map((command) => message(meta.node, PERSON, '', 'done', { command: { text: command, state: 'pending' }, chain: meta.chain }));
+        if (proposals.length) said = answer ? [message(meta.node, PERSON, answer, 'done', note)] : [];
+        else if (asker && !sent.length) said = [message(meta.node, asker, answer || '(no answer)', 'queued', { kind: 'reply', chain: back, ...note })];
         else if (answer || !sent.length) said = [message(meta.node, PERSON, answer, 'done', note)];
         let next = network;
         for (const messageId of meta.messageIds) next = setMessage(next, messageId, { status: 'done' });
@@ -221,7 +275,9 @@ export function createNetworkService({ store, runner, projects = null, onChange 
           status: 'idle',
           sessionId: (node.provider === 'claude' ? run.sessionId : run.conversationId) || node.sessionId,
         });
-        return { ...next, messages: [...next.messages, ...said, ...sent] };
+        // What happened to the files is shown on the first message of the turn.
+        const [first, ...rest] = [...said, ...proposals, ...sent];
+        return { ...next, messages: [...next.messages, ...(first ? [{ ...first, ...extra }, ...rest] : [])] };
       });
     }
     if (finished) pump();
@@ -229,16 +285,31 @@ export function createNetworkService({ store, runner, projects = null, onChange 
 
   runner.subscribe(collect);
 
+  /** Tells the agent what became of its command. It does not open a new round of turns. */
+  function report(id, proposal, text) {
+    edit(id, (network) => ({
+      ...network,
+      messages: [...network.messages, message(PERSON, proposal.from, text, 'queued', { chain: proposal.chain ?? [] })],
+    }));
+    pump();
+  }
+
+  const setCommand = (id, messageId, patch) => edit(id, (network) => ({
+    ...network,
+    messages: network.messages.map((item) => (item.id === messageId ? { ...item, command: { ...item.command, ...patch } } : item)),
+  }));
+
   return {
     list: () => ({
       networks: store.list().map(({ id, projectId = '', title, folder, nodes, updatedAt }) => ({
         id, projectId, title, folder, updatedAt, agents: nodes.length, working: nodes.some((node) => node.status === 'working'),
+        members: nodes.map(({ name, role, provider, agent, status }) => ({ name, role, provider, agent, status })),
       })),
     }),
     get: (id) => store.get(id),
     create(input = {}) {
       const saved = store.save({
-        id: randomUUID(), ...cleanFields(input, { projectId: String(input.projectId ?? '') }, projects), nodes: cleanNodes(input.nodes),
+        id: randomUUID(), ...cleanFields(input, { projectId: String(input.projectId ?? '') }, projects, pathOptions), nodes: cleanNodes(input.nodes),
         messages: [], used: 0, createdAt: now(), updatedAt: now(),
       });
       onChange();
@@ -249,7 +320,7 @@ export function createNetworkService({ store, runner, projects = null, onChange 
       if (current.nodes.some((node) => busy.has(key(id, node.name)))) {
         throw new ConflictError('Stop the agents before changing this network', 'network_busy');
       }
-      const fields = cleanFields(input, current, projects);
+      const fields = cleanFields(input, current, projects, pathOptions);
       // A conversation belongs to its folder, so moving the network starts them over.
       const previous = fields.folder === current.folder ? current.nodes : [];
       const nodes = cleanNodes(input.nodes ?? current.nodes, previous);
@@ -272,8 +343,48 @@ export function createNetworkService({ store, runner, projects = null, onChange 
       pump();
       return store.get(id);
     },
+    /** The person runs or refuses one proposed command. */
+    decide(id, messageId, { run } = {}) {
+      const network = store.get(id);
+      const proposal = network.messages.find((item) => item.id === messageId && item.command);
+      if (!proposal) throw new NotFoundError('That command is not in this team', 'network_command_unknown');
+      if (proposal.command.state !== 'pending') throw new ConflictError('That command was already decided', 'network_command_decided');
+      const { text } = proposal.command;
+      if (run !== true) {
+        setCommand(id, messageId, { state: 'refused' });
+        report(id, proposal, `The person refused to run this command:\n${text}`);
+        return store.get(id);
+      }
+      if (!network.allowCommands) throw new ConflictError('This team may not run commands', 'network_command_disabled');
+      const cwd = network.projectId ? projects.folderFor(network.projectId, network.folder) : network.folder;
+      const abort = new AbortController();
+      commands.set(messageId, { id, abort });
+      setCommand(id, messageId, { state: 'running' });
+      execute(text, cwd, { signal: abort.signal }).then(({ code, output }) => {
+        commands.delete(messageId);
+        const shown = redact(output || '');
+        setCommand(id, messageId, { state: 'done', code, output: shown });
+        if (!abort.signal.aborted) report(id, proposal, `Command:\n${text}\nExit code: ${code}\nOutput:\n${shown || '(empty)'}`);
+      });
+      return store.get(id);
+    },
+    undo(id, turnId, { force = false } = {}) {
+      if (!store.get(id).messages.some((item) => item.turnId === turnId)) {
+        throw new NotFoundError('There are no saved file backups for this reply', 'chat_undo_not_found');
+      }
+      const result = undoTurn(join(undoRoot, id, turnId), { force });
+      if (result.undone) {
+        const at = now();
+        edit(id, (network) => ({
+          ...network,
+          messages: network.messages.map((item) => (item.turnId === turnId ? { ...item, undoneAt: at } : item)),
+        }));
+      }
+      return result;
+    },
     stop(id) {
       edit(id, cancelPending);
+      for (const meta of commands.values()) if (meta.id === id) meta.abort.abort();
       for (const [runId, meta] of [...running]) {
         if (meta.id !== id) continue;
         running.delete(runId);

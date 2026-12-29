@@ -73,7 +73,7 @@ function readJsonBody(req) {
   });
 }
 
-export function createApp({ adapter, agents = null, runner = null, origins = createOriginResolver(), publicDir, version = '0.0.0', pollMs = 3000, catalog = null, terminal = null, flows = null, chat = null, network = null, projects = null, backup = () => {}, usage = null, usageMs = 15_000, team = null, token = randomBytes(24).toString('hex') }) {
+export function createApp({ adapter, agents = null, runner = null, origins = createOriginResolver(), publicDir, version = '0.0.0', pollMs = 3000, catalog = null, terminal = null, flows = null, chat = null, network = null, projects = null, looks = null, backup = () => {}, usage = null, usageMs = 15_000, team = null, token = randomBytes(24).toString('hex') }) {
   let state = { workflows: [], error: null, loaded: false };
   let serialized = '';
   let refreshing = null;
@@ -345,6 +345,12 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
       }
     }
 
+    if (resource === 'looks' && looks) {
+      assertToken(req);
+      if (req.method === 'GET' && parts.length === 1) return sendJson(res, 200, looks.list());
+      if (req.method === 'PUT' && parts.length === 2) return sendJson(res, 200, looks.set(id, await readJsonBody(req) ?? {}));
+    }
+
     if (resource === 'team' && team) {
       if (req.method === 'GET' && parts.length === 1) {
         // The project folders come from recent sessions, so read those first.
@@ -502,6 +508,18 @@ export function createApp({ adapter, agents = null, runner = null, origins = cre
       }
       if (req.method === 'POST' && parts.length === 3 && sub === 'stop') {
         return sendJson(res, 200, { ok: true, network: network.stop(id) });
+      }
+      if (req.method === 'POST' && parts.length === 4 && sub === 'commands') {
+        const body = await readJsonBody(req) ?? {};
+        return sendJson(res, 200, { ok: true, network: network.decide(id, parts[3], { run: body.run === true }) });
+      }
+      if (req.method === 'POST' && parts.length === 5 && sub === 'turns' && parts[4] === 'undo') {
+        const body = await readJsonBody(req) ?? {};
+        const result = network.undo(id, parts[3], { force: Boolean(body.force) });
+        if (!result.undone) {
+          return sendJson(res, 409, { error: 'Some files were changed again after this reply', code: 'chat_undo_conflict', conflicts: result.conflicts });
+        }
+        return sendJson(res, 200, { ok: true, network: network.get(id) });
       }
     }
 

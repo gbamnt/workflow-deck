@@ -109,6 +109,7 @@ export function createProjects({ select, button, dialog, api, chooseFolder, conf
   return {
     load,
     render,
+    select: choose,
     /** The chosen project, or '' when everything is shown. */
     id: () => current()?.id ?? '',
     filter: (items) => (current() ? items.filter((item) => item.projectId === current().id) : items),

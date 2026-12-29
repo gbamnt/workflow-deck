@@ -1,7 +1,9 @@
 // "Live team": boxes for the agents, lines for who wrote to whom, and a chat with each one.
+import { character } from './character.js';
 import { h, icon } from './dom.js';
 import { formatError } from './errors.js';
 import { t } from './i18n.js';
+import { lookOf } from './looks.js';
 import { renderMarkdown } from './markdown.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -41,7 +43,7 @@ export function linksOf(messages) {
   return [...links.values()];
 }
 
-export function createNetworkView({ root, api, projects, confirm, onError }) {
+export function createNetworkView({ root, api, projects, confirm, onError, onEditAgent, chooseSkills }) {
   let networks = [];
   let current = null;
   let options = { providers: [], agents: [], folders: [] };
@@ -61,7 +63,8 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
   const sendButton = h('button', { type: 'submit', class: 'btn primary' });
   const note = h('p', { class: 'muted net-note' });
   const form = h('form', { class: 'net-form', onsubmit: send }, input, sendButton);
-  const chat = h('section', { class: 'net-chat card' }, h('div', { class: 'card-head' }, chatTitle), chatLog, form, note);
+  const lookButton = h('button', { type: 'button', class: 'btn sm', onclick: () => onEditAgent(current.nodes.find((node) => node.name === selected)) });
+  const chat = h('section', { class: 'net-chat card' }, h('div', { class: 'card-head' }, chatTitle, lookButton), chatLog, form, note);
   const body = h('div', { class: 'net-body' }, map, chat);
   const dialog = h('dialog', { class: 'confirm net-dialog' });
   root.append(h('div', { class: 'net-bar' }, select, folderLine, newButton, editButton, removeButton, stopButton), empty, body, dialog);
@@ -91,6 +94,46 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
     if (!text || !current) return;
     input.value = '';
     if (!(await run(() => api.send(current.id, { to, text })))) input.value = text;
+  }
+
+  async function undo(message, force = false) {
+    try {
+      current = (await api.undo(current.id, message.turnId, force)).network;
+      render();
+    } catch (error) {
+      if (!force && error.code === 'chat_undo_conflict' && Array.isArray(error.conflicts)) {
+        if (await confirm(t('chatUndoConflictConfirm', { files: error.conflicts.join(', ') }))) await undo(message, true);
+        return;
+      }
+      onError(error);
+    }
+  }
+
+  function commandCard(message) {
+    const { text, state, code, output } = message.command;
+    const decide = (runIt) => run(() => api.decide(current.id, message.id, runIt));
+    return h(
+      'div',
+      { class: `net-command ${state}` },
+      h('strong', {}, t(`netCommand_${state}`, { code })),
+      h('pre', {}, text),
+      state === 'pending' ? h('div', { class: 'net-actions' },
+        h('button', { type: 'button', class: 'btn sm ghost', onclick: () => decide(false) }, t('netCommandRefuse')),
+        h('button', { type: 'button', class: 'btn sm primary', onclick: () => decide(true) }, t('netCommandRun'))) : null,
+      output ? h('details', {}, h('summary', {}, t('netCommandOutput')), h('pre', {}, output)) : null,
+    );
+  }
+
+  function changesList(message) {
+    return h(
+      'div',
+      { class: 'net-changes' },
+      h('strong', {}, t('chatChangedFiles', { n: message.changes.length })),
+      message.undoneAt
+        ? h('em', {}, t('chatUndone'))
+        : h('button', { type: 'button', class: 'btn sm', onclick: () => undo(message) }, t('chatUndo')),
+      h('ul', {}, message.changes.map((file) => h('li', {}, file.path))),
+    );
   }
 
   async function open(id) {
@@ -136,7 +179,7 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
     stopButton.textContent = t('netStop');
     editButton.hidden = !current;
     removeButton.hidden = !current;
-    stopButton.hidden = !current?.messages.some((message) => PENDING.has(message.status));
+    stopButton.hidden = !current?.messages.some((message) => PENDING.has(message.status) || message.command?.state === 'running');
   }
 
   function box(name, spot, node) {
@@ -149,6 +192,7 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
         'aria-pressed': String(selected === name),
         onclick: () => { selected = selected === name || !node ? '' : name; render(); },
       },
+      node ? h('span', { class: 'net-figure' }, character(status === 'working' ? 'writing' : 'waiting', { id: name, type: name, look: lookOf(name) ?? lookOf(node.agent) })) : null,
       h('strong', {}, node ? name : t('you')),
       node ? h('span', { class: 'net-engine' }, `${ENGINE_NAMES[node.provider]}${node.model ? ` · ${node.model}` : ''}`) : null,
       node ? h('span', { class: 'net-status' }, t(`netStatus_${status}`)) : null,
@@ -183,12 +227,15 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
   const who = (name) => (name === PERSON ? t('you') : name);
 
   function bubble(message) {
-    const text = message.text || (message.status === 'done' ? t('netNoAnswer') : '');
+    const text = message.text || (message.status === 'done' && !message.command && !message.changes ? t('netNoAnswer') : '');
     return h(
       'article',
       { class: `net-message ${message.status}${message.from === PERSON ? ' mine' : ''}` },
       h('header', {}, `${who(message.from)} → ${who(message.to)}`, message.status === 'done' ? null : h('em', {}, t(`netMessage_${message.status}`))),
       h('div', { class: 'markdown' }, renderMarkdown(text)),
+      message.command ? commandCard(message) : null,
+      message.changes ? changesList(message) : null,
+      message.editError ? h('p', { class: 'net-error' }, formatError({ code: message.editErrorCode ?? '', message: message.editError })) : null,
       message.error ? h('p', { class: 'net-error' }, formatError({ code: message.errorCode ?? '', message: message.error })) : null,
       message.unknown ? h('p', { class: 'net-error' }, t('netUnknown', { names: message.unknown.join(', ') })) : null,
     );
@@ -201,6 +248,8 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
     chatTitle.textContent = selected ? t('netChatWith', { name: selected }) : t('netAllMessages');
     chatLog.replaceChildren(...(shown.length ? shown.map(bubble) : [h('p', { class: 'empty' }, t('netNoMessages'))]));
     if (atBottom) chatLog.scrollTop = chatLog.scrollHeight;
+    lookButton.textContent = t('lookButton');
+    lookButton.hidden = !selected;
     input.placeholder = t('netPrompt', { name: target });
     input.setAttribute('aria-label', input.placeholder);
     sendButton.textContent = t('netSend');
@@ -236,11 +285,16 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
     };
     provider.addEventListener('change', fillModels);
     fillModels();
-    const row = { read: () => ({ name: name.value.trim(), provider: provider.value, model: model.value, agent: agent.value, role: role.value.trim() }) };
+    let skills = [...(node.skills ?? [])];
+    const skillsButton = h('button', { type: 'button', class: 'btn sm' });
+    const showSkills = () => { skillsButton.textContent = t('netSkills', { n: skills.length }); };
+    skillsButton.addEventListener('click', () => chooseSkills('', skills, (chosen) => { skills = chosen; showSkills(); return true; }));
+    showSkills();
+    const row = { read: () => ({ name: name.value.trim(), provider: provider.value, model: model.value, agent: agent.value, role: role.value.trim(), skills }) };
     row.element = h(
       'div',
       { class: 'net-row' },
-      name, provider, model, agent, role,
+      name, provider, model, agent, role, skillsButton,
       h('button', {
         type: 'button', class: 'btn ghost square', 'aria-label': t('netRemoveAgent'),
         onclick: () => { if (rows.length === 1) return; rows.splice(rows.indexOf(row), 1); row.element.remove(); },
@@ -267,6 +321,10 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
       folder = picked;
       folderButton.textContent = picked;
     }, network?.projectId));
+    // A new team starts able to work; each command still waits for a click.
+    const allowEdit = h('input', { type: 'checkbox', checked: network ? Boolean(network.allowEdit) : true });
+    const allowCommands = h('input', { type: 'checkbox', checked: network ? Boolean(network.allowCommands) : true });
+    const check = (control, label) => h('label', { class: 'net-check' }, control, h('span', {}, label));
     const limit = h('input', { type: 'number', min: 1, max: 40, value: network?.limit ?? 12 });
     const rows = [];
     const list = h('div', { class: 'net-rows' });
@@ -279,7 +337,7 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
 
     const save = async (event) => {
       event.preventDefault();
-      const payload = { title: title.value.trim(), folder, limit: Number(limit.value), nodes: rows.map((row) => row.read()) };
+      const payload = { title: title.value.trim(), folder, limit: Number(limit.value), allowEdit: allowEdit.checked, allowCommands: allowCommands.checked, nodes: rows.map((row) => row.read()) };
       const ok = await run(() => (network ? api.update(network.id, payload) : api.create({ ...payload, projectId: projects.id() })));
       if (!ok) return;
       dialog.close();
@@ -296,7 +354,9 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
       h('p', { class: 'muted' }, t('netAgentsHint')),
       list,
       addButton,
-      h('p', { class: 'muted' }, t('netReadOnly')),
+      check(allowEdit, t('netAllowEdit')),
+      check(allowCommands, t('netAllowCommands')),
+      h('p', { class: 'muted' }, t('netPowers')),
       h('div', { class: 'net-actions' },
         h('button', { type: 'button', class: 'btn ghost', onclick: () => dialog.close() }, t('cancel')),
         h('button', { type: 'submit', class: 'btn primary' }, t('save'))),
@@ -308,6 +368,11 @@ export function createNetworkView({ root, api, projects, confirm, onError }) {
   return {
     load,
     render,
+    /** Opens this team the next time the screen is shown. */
+    show(id) {
+      current = { id };
+      selected = '';
+    },
     /** The person switched project: show that project's teams. */
     reload() {
       current = null;

@@ -8,7 +8,7 @@ const flatten = (nodes) => nodes.flatMap((node) => [node, ...flatten(node.report
 const count = (nodes) => flatten(nodes).length;
 const teamName = (team) => (team.id ? team.label : t('teamLoose'));
 
-export function createTeamView({ root, api, panel, confirm, toast, onError, onChatWithTeam }) {
+export function createTeamView({ root, api, panel, confirm, toast, onError, onChatWithTeam, onEditLook }) {
   let teams = null;
   let canUndo = false;
   let isDemo = false;
@@ -114,6 +114,7 @@ export function createTeamView({ root, api, panel, confirm, toast, onError, onCh
           h('span', { class: 'muted' }, t('teamReportsTo')),
           select,
           node.custom ? h('button', { type: 'button', class: 'btn ghost sm', onClick: () => changeBoss(node.name, null) }, t('teamReset')) : null,
+          h('button', { type: 'button', class: 'btn ghost sm', onClick: () => onEditLook(node.name) }, t('lookButton')),
           h('button', {
             type: 'button',
             class: 'btn ghost sm',

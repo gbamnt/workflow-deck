@@ -106,6 +106,10 @@ Routines and **Ask for help** always stay **read-only**. In Chat, each conversat
 
 Create a team of up to 8 agents and give each one a name, an AI (Claude, ChatGPT/Codex, Gemini or an open model), a model and a role. Write to any of them; they write to each other, and answers go back to whoever asked. The map shows who is talking to whom. There is a limit of turns per request and a **Stop** button, and every turn uses the plan of that agent's AI. Team agents are **read-only**.
 
+## What team agents can do
+
+Each team has two switches. **Files:** the agent's reply carries the file, and the server checks the path, saves a copy and writes it inside the team folder, with Undo. **Commands:** the agent proposes a command, the dashboard shows it in full, and nothing runs until you press **Run**. A command you run has your own rights on the computer: it is not confined to the folder and cannot be undone.
+
 ## Projects
 
 **Projects** (top bar) takes a name and up to 8 folders. With a project selected, the chat and the live team show only its conversations, and new ones work only in its folders; the server enforces it. Claude is confined to those folders. Codex and Gemini cannot write outside them, but their command lines can still **read** other files on your computer.
@@ -239,3 +243,7 @@ To support another scheduler, write an adapter with the same methods as `server/
 ## License
 
 [MIT](LICENSE)
+
+## Companies and characters
+
+**Companies** shows each project as a company with its teams and agents. Click an agent to change its skin, hair, outfit and accessory; the look is saved in `~/.workflow-deck/looks.json`. Each live-team agent can also have up to 4 skills.

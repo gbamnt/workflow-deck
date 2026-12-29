@@ -10,6 +10,9 @@ import { createAgentTerminal } from './agent-terminal.js';
 import { createFlowsView } from './flows.js';
 import { createFlowPanel } from './flow-editor.js';
 import { createPicker } from './setup-editor.js';
+import { character } from './character.js';
+import { createCompaniesView } from './companies.js';
+import { createLookEditor, setLooks } from './looks.js';
 import { boardItems } from './scheduled.js';
 import { createUsageMeters } from './usage.js';
 import { createTeamView } from './team.js';
@@ -413,6 +416,33 @@ const flowsView = createFlowsView({
 
 let teamView = null;
 
+const lookEditor = createLookEditor({
+  dialog: $('#look-dialog'),
+  preview: (name, look) => character('writing', { id: name, type: name, look }),
+  async save(name, look) {
+    setLooks((await request('PUT', `/api/looks/${encodeURIComponent(name)}`, look)).looks);
+    renderBoard();
+    networkView.render();
+    companiesView.render();
+  },
+  onError: report,
+});
+
+/** A team member's look, with a way to its tools and skills when it has its own agent file. */
+const editAgent = (member) => lookEditor.open(member.name, {
+  onSkills: member.agent && member.agent !== 'assistant' ? () => editSetup(member.agent) : null,
+});
+
+async function loadLooks() {
+  try {
+    setLooks((await request('GET', '/api/looks')).looks);
+    renderBoard();
+    companiesView.nudge();
+  } catch (error) {
+    report(error);
+  }
+}
+
 const teamPanel = createTeamPanel({
   element: $('#team-panel'),
   scrim: $('#team-scrim'),
@@ -445,6 +475,7 @@ teamView = createTeamView({
   confirm: (message) => ask(message, true),
   toast,
   onError: report,
+  onEditLook: (name) => lookEditor.open(name, { onSkills: () => editSetup(name) }),
   onChatWithTeam(teamId) {
     location.hash = '#chat';
     chat.openWithTeam(teamId);
@@ -463,6 +494,8 @@ const networkView = createNetworkView({
   projects,
   confirm: (message) => ask(message, true),
   onError: report,
+  onEditAgent: editAgent,
+  chooseSkills,
   api: {
     options: (folder) => request('GET', `/api/runs/options?folder=${encodeURIComponent(folder)}`),
     list: () => request('GET', '/api/network'),
@@ -472,7 +505,20 @@ const networkView = createNetworkView({
     remove: (id) => request('DELETE', `/api/network/${encodeURIComponent(id)}`),
     send: (id, body) => request('POST', `/api/network/${encodeURIComponent(id)}/messages`, body),
     stop: (id) => request('POST', `/api/network/${encodeURIComponent(id)}/stop`),
+    decide: (id, messageId, run) => request('POST', `/api/network/${encodeURIComponent(id)}/commands/${encodeURIComponent(messageId)}`, { run }),
+    undo: (id, turnId, force) => request('POST', `/api/network/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/undo`, { force }),
   },
+});
+const companiesView = createCompaniesView({
+  root: $('#view-companies'),
+  api: { projects: () => request('GET', '/api/projects'), teams: () => request('GET', '/api/network') },
+  onEditAgent: editAgent,
+  onOpenTeam(team) {
+    projects.select(team.projectId ?? '');
+    networkView.show(team.id);
+    location.hash = '#network';
+  },
+  onError: report,
 });
 let shownView = '';
 
@@ -483,7 +529,7 @@ function applyRuns({ available, runs }) {
 
 $('#open-run').addEventListener('click', () => runPanel.open());
 
-const NAV_LABELS = { network: 'tabNetwork', chat: 'tabChat', now: 'tabNow', team: 'tabTeam', routines: 'tabRoutines' };
+const NAV_LABELS = { companies: 'tabCompanies', network: 'tabNetwork', chat: 'tabChat', now: 'tabNow', team: 'tabTeam', routines: 'tabRoutines' };
 
 function renderTabs() {
   $('#open-run').textContent = t('runAgent');
@@ -494,6 +540,7 @@ function renderTabs() {
   $('#view-flows').hidden = route.view !== 'flows';
   $('#view-team').hidden = route.view !== 'team';
   $('#view-network').hidden = route.view !== 'network';
+  $('#view-companies').hidden = route.view !== 'companies';
   $('#routines-nav').hidden = route.screen !== 'routines';
   document.body.classList.toggle('view-chat-active', route.view === 'chat');
 
@@ -510,6 +557,7 @@ function renderTabs() {
   // Read again each time the tab is opened, so new or edited agents show up.
   if (route.view === 'team' && shownView !== 'team' && state.token) teamView.load();
   if (route.view === 'network' && shownView !== 'network' && state.token) networkView.load();
+  if (route.view === 'companies' && shownView !== 'companies' && state.token) companiesView.load();
   shownView = state.token ? route.view : '';
   $('#search').hidden = route.view !== 'tasks';
   const busy = agents.filter((agent) => !['done', 'idle', 'waiting'].includes(agent.activity)).length;
@@ -547,6 +595,7 @@ function connect() {
   events.addEventListener('usage', (event) => usageMeters.update(JSON.parse(event.data)));
   events.addEventListener('open', async () => {
     await loadSession().catch(() => {});
+    if (state.token) await loadLooks();
     state.connected = true;
     renderChrome();
   });
@@ -562,7 +611,7 @@ function connect() {
     flowPanel.update(flows.runs);
   });
   events.addEventListener('chats', () => chat.refresh());
-  events.addEventListener('network', () => networkView.nudge());
+  events.addEventListener('network', () => { networkView.nudge(); companiesView.nudge(); });
   events.addEventListener('error', () => {
     state.connected = false;
     renderChrome();

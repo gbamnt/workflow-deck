@@ -89,3 +89,9 @@
 .project-list li > div, .project-folders li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .project-list li > div { display: grid; }
 .project-dialog input[type="text"] { width: 100%; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 7px 10px; }
+
+.net-check { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.net-command, .net-changes { border: 1px solid currentColor; border-radius: 8px; padding: 8px; margin-top: 8px; }
+.net-command pre { white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
+.net-command details pre { max-height: 240px; overflow: auto; }
+.net-changes ul { margin: 6px 0 0; padding-left: 18px; }
